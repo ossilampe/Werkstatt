@@ -1,0 +1,85 @@
+#!/bin/bash
+# Root-Helfer der Mikroskop-App: hängt die SMB-Freigabe /mnt/mikroskop ein.
+# Wird von smb-menue-einrichten.sh nach /usr/local/sbin installiert und nur
+# mit den Befehlen set, remove und status per sudo freigegeben.
+#   set     liest von stdin vier Zeilen: Server, Freigabe, Benutzer, Passwort
+#           (leeres Passwort = gespeichertes behalten)
+#   remove  Freigabe aushängen und Eintrag löschen
+#   status  gibt den gespeicherten Benutzernamen aus (nie das Passwort)
+set -u
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8
+MNT=/mnt/mikroskop
+CRED=/etc/smb-mikroskop
+FSTAB=/etc/fstab
+UNIT=mnt-mikroskop
+
+fail() { echo "$1"; exit 1; }
+[ "$(id -u)" = 0 ] || fail "Nur mit sudo"
+
+stop_mount() {
+  systemctl stop "$UNIT.automount" "$UNIT.mount" 2>/dev/null
+  mountpoint -q "$MNT" && umount -l "$MNT"
+  systemctl reset-failed "$UNIT.mount" "$UNIT.automount" 2>/dev/null
+  return 0
+}
+
+write_fstab() {  # $1 = neue Zeile oder leer
+  local tmp
+  tmp=$(mktemp /etc/fstab.XXXXXX) || return 1
+  awk -v m="$MNT" '/^[[:space:]]*#/ || $2 != m' "$FSTAB" > "$tmp" || return 1
+  [ -n "$1" ] && printf '%s\n' "$1" >> "$tmp"
+  chmod 644 "$tmp" && mv "$tmp" "$FSTAB"
+}
+
+case "${1:-}" in
+status)
+  [ -f "$CRED" ] && sed -n 's/^username=//p' "$CRED" | head -1
+  exit 0 ;;
+remove)
+  stop_mount
+  write_fstab "" || fail "fstab nicht geschrieben"
+  rm -f "$CRED"
+  systemctl daemon-reload
+  echo "Getrennt" ;;
+set)
+  IFS= read -r SERVER; IFS= read -r SHARE; IFS= read -r SMBUSER; IFS= read -r PASS || true
+  [[ "$SERVER" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]] || fail "Server ungültig"
+  SHARE=${SHARE#/}
+  [[ -n "$SHARE" && ! "$SHARE" =~ [[:cntrl:]\\\"\'] && ! "$SHARE" =~ (^|/)\.\.(/|$) ]] || fail "Freigabe ungültig"
+  [[ -n "$SMBUSER" && ! "$SMBUSER" =~ [[:cntrl:]] ]] || fail "Benutzer ungültig"
+  [[ ! "$PASS" =~ [[:cntrl:]] ]] || fail "Passwort ungültig"
+  if [ -z "$PASS" ]; then
+    [ -f "$CRED" ] || fail "Passwort fehlt"
+    # Gespeichertes Passwort nie an einen anderen Server oder Benutzer senden
+    [ "$(sed -n 's/^username=//p' "$CRED" | head -1)" = "$SMBUSER" ] || fail "Neuer Benutzer: Passwort eingeben"
+    OLD=$(awk -v m="$MNT" '!/^[[:space:]]*#/ && $2 == m {print $1; exit}' "$FSTAB")
+    case "$OLD" in "//$SERVER/"*) ;; *) fail "Neuer Server: Passwort eingeben" ;; esac
+    PASS=$(sed -n 's/^password=//p' "$CRED" | head -1)
+  fi
+  U=${SUDO_UID:-1000}; G=${SUDO_GID:-1000}
+  umask 077
+  B=$(mktemp -d) || fail "Kein Platz"
+  trap 'rm -rf "$B"' EXIT
+  cp -p "$FSTAB" "$B/fstab"; [ -f "$CRED" ] && cp -p "$CRED" "$B/cred"
+
+  stop_mount
+  mkdir -p "$MNT"
+  printf 'username=%s\npassword=%s\n' "$SMBUSER" "$PASS" > "$CRED"; chmod 600 "$CRED"
+  OPT="credentials=$CRED,uid=$U,gid=$G,iocharset=utf8,vers=3.0,nosuid,nodev,noexec,nofail,_netdev,soft,x-systemd.automount,x-systemd.idle-timeout=600,x-systemd.mount-timeout=15"
+  write_fstab "//$SERVER/${SHARE// /\\040}  $MNT  cifs  $OPT  0  0"
+  systemctl daemon-reload
+  systemctl start "$UNIT.automount"
+  T="$MNT/.mikroskop-test"
+  if timeout 25 setpriv --reuid "$U" --regid "$G" --clear-groups sh -c 'touch "$1" && rm "$1"' sh "$T" 2>/dev/null; then
+    echo "Verbunden"
+  else
+    R=$(journalctl -b -u "$UNIT.mount" -n 20 --no-pager -o cat | grep -oE 'error\([0-9]+\): [A-Za-z ]+' | tail -1)
+    stop_mount
+    cp -p "$B/fstab" "$FSTAB"
+    if [ -f "$B/cred" ]; then cp -p "$B/cred" "$CRED"; else rm -f "$CRED"; fi
+    systemctl daemon-reload
+    grep -q "[[:space:]]$MNT[[:space:]]" "$FSTAB" && systemctl start "$UNIT.automount"
+    fail "Nicht verbunden: ${R:-nicht erreichbar oder nicht beschreibbar}"
+  fi ;;
+*) fail "Aufruf: set | remove | status" ;;
+esac

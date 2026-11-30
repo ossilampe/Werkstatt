@@ -1,5 +1,4 @@
-"""Erzeugt Schaltplan und Bildschirm-Ansichten als SVG."""
-import random
+"""Erzeugt den Schaltplan als SVG."""
 from pathlib import Path
 
 OUT = Path(__file__).resolve().parents[1]
@@ -47,7 +46,7 @@ def button_symbol(x1, x2, y, color="#222"):
 # Schaltplan
 # ------------------------------------------------------------------
 def wiring():
-    W, H = 1100, 720
+    W, H = 1100, 1040
     s = [f"<svg xmlns='http://www.w3.org/2000/svg' width='{W}' height='{H}' viewBox='0 0 {W} {H}'>",
          f"<rect width='{W}' height='{H}' fill='white'/>",
          text(W / 2, 30, "Digitales Mikroskop – Verdrahtung", 22, "middle", weight="bold")]
@@ -93,14 +92,17 @@ def wiring():
     s.append(text(705, 170, "Flachband DSI", 11, "middle", "#e67e22"))
 
     # --- Detail Pinleiste ---
-    y0, dy = 330, 34
+    y0, dy = 330, 30
     xo, xe = 530, 570
-    s.append(text(550, 305, "GPIO-Leiste (Draufsicht, Pins 1–20)", 14, "middle", weight="bold"))
-    s.append(rect(510, y0 - 18, 80, 10 * dy, "#1a1a1a", "#000", 4))
+    s.append(text(550, 305, "GPIO-Leiste (Draufsicht, Pins 1–40)", 14, "middle", weight="bold"))
+    s.append(rect(510, y0 - 18, 80, 20 * dy + 6, "#1a1a1a", "#000", 4))
     pins = [("3V3", "5V"), ("GPIO2", "5V"), ("GPIO3", "GND"), ("GPIO4", "GPIO14"),
             ("GND", "GPIO15"), ("GPIO17", "GPIO18"), ("GPIO27", "GND"),
-            ("GPIO22", "GPIO23"), ("3V3", "GPIO24"), ("GPIO10", "GND")]
-    used = {2, 6, 9, 11, 13, 14, 15, 16}
+            ("GPIO22", "GPIO23"), ("3V3", "GPIO24"), ("GPIO10", "GND"),
+            ("GPIO9", "GPIO25"), ("GPIO11", "GPIO8"), ("GND", "GPIO7"), ("ID_SD", "ID_SC"),
+            ("GPIO5", "GND"), ("GPIO6", "GPIO12"), ("GPIO13", "GND"), ("GPIO19", "GPIO16"),
+            ("GPIO26", "GPIO20"), ("GND", "GPIO21")]
+    used = {2, 4, 6, 9, 11, 12, 13, 14, 15, 16, 18, 33, 34, 35, 39, 40}
 
     def pin_color(name):
         if name == "5V":
@@ -125,20 +127,22 @@ def wiring():
     def py(n):
         return y0 + ((n - 1) // 2) * dy
 
-    # linke Taster (GND-Sammelschiene über Pin 9)
-    bus_x = 140
-    s.append(line([(440, py(9)), (bus_x, py(9))], "#555", 2.5))
-    s.append(line([(bus_x, py(9)), (bus_x, py(15))], "#555", 3))
-    for n, gpio, label in ((11, "GPIO17", "Zoom +"), (13, "GPIO27", "Zoom −"), (15, "GPIO22", "Foto")):
-        y = py(n)
-        s.append(line([(440, y), (300, y)], "#27ae60", 2.5))
-        s.append(button_symbol(250, 300, y))
-        s.append(line([(250, y), (bus_x, y)], "#555", 2.5))
-        s.append(dot(bus_x, y))
-        s.append(text(bus_x - 12, y + 5, label, 14, "end", weight="bold"))
-    s.append(dot(bus_x, py(9)))
-    s.append(text(bus_x - 12, py(9) + 5, "GND", 13, "end", "#555"))
-    s.append(text(275, py(15) + 34, "Taster S1–S3 (Schließer)", 12, "middle", "#555"))
+    # Drehgeber (links) und Foto-Taster
+    s.append(rect(150, py(9) - 24, 130, 2 * dy + 48, "#f0f0f0"))
+    s.append(f"<circle cx='190' cy='{py(11)}' r='26' fill='#ccc' stroke='#333' stroke-width='2'/>")
+    s.append(line([(190, py(11)), (190, py(11) - 20)], "#333", 3))
+    for n, lab, c in ((9, "C", "#555"), (11, "A", "#27ae60"), (13, "B", "#27ae60")):
+        s.append(line([(440, py(n)), (280, py(n))], c, 2.5))
+        s.append(text(270, py(n) + 5, lab, 13, "end", weight="bold"))
+    s.append(text(140, py(11) - 4, "Drehgeber", 14, "end", weight="bold"))
+    s.append(text(140, py(11) + 14, "Zoom", 14, "end", weight="bold"))
+    y = py(15) + 22
+    s.append(line([(440, py(15)), (390, py(15)), (390, y), (300, y)], "#27ae60", 2.5))
+    s.append(button_symbol(250, 300, y))
+    s.append(line([(250, y), (220, y), (220, y + 32), (340, y + 32), (340, py(9))], "#555", 2.5))
+    s.append(dot(340, py(9)))
+    s.append(text(210, y + 5, "Foto", 14, "end", weight="bold"))
+    s.append(text(275, y + 24, "Taster S1", 12, "middle", "#555"))
 
     # rechter Taster (Reset) gegen GND Pin 14
     bus_r = 940
@@ -148,7 +152,43 @@ def wiring():
     s.append(line([(850, y16), (bus_r, y16), (bus_r, y14), (660, y14)], "#555", 2.5))
     s.append(dot(bus_r, y16))
     s.append(text(bus_r + 12, y16 + 5, "Reset 1:1", 14, "start", weight="bold"))
-    s.append(text(825, y16 + 34, "Taster S4", 12, "middle", "#555"))
+    s.append(text(825, y16 + 34, "Taster S2", 12, "middle", "#555"))
+
+    # Licht-Taster
+    s.append(line([(660, py(18)), (780, py(18)), (780, 625), (800, 625)], "#27ae60", 2.5))
+    s.append(button_symbol(800, 850, 625))
+    s.append(line([(850, 625), (bus_r, 625), (bus_r, y16)], "#555", 2.5))
+    s.append(text(bus_r + 12, 630, "Licht", 14, "start", weight="bold"))
+    s.append(text(825, 650, "Taster S3", 12, "middle", "#555"))
+
+    # 2 weiße LEDs über Transistor (links unten)
+    y33, y39 = py(33), py(39)
+    s.append(line([(440, y33), (345, y33)], "#27ae60", 2.5))
+    s.append(rect(295, y33 - 9, 50, 18, "white", "#222", 2))
+    s.append(text(320, y33 - 15, "1 kΩ", 12, "middle"))
+    s.append(line([(295, y33), (216, y33)], "#222", 2.5))
+    s.append(f"<circle cx='225' cy='{y33}' r='24' fill='none' stroke='#222' stroke-width='2'/>")
+    s.append(line([(216, y33 - 14), (216, y33 + 14)], "#222", 4))
+    s.append(line([(216, y33 - 6), (232, y33 - 18), (232, 760)], "#222", 2.5))
+    s.append(line([(216, y33 + 6), (232, y33 + 18), (232, y39), (440, y39)], "#555", 2.5))
+    s.append("<path d='M%d,%d l-11,-2 l6,-8 z' fill='#222'/>" % (232, y33 + 18))
+    s.append(text(188, y33 + 5, "BC337", 12, "end", weight="bold"))
+    s.append(text(246, y33 - 26, "C", 11))
+    s.append(text(246, y33 + 34, "E", 11))
+    s.append(line([(150, 760), (314, 760)], "#222", 2.5))
+    s.append(dot(232, 760))
+    s.append(line([(150, 620), (314, 620)], "#c0392b", 3))
+    s.append(line([(232, 620), (232, 608)], "#c0392b", 3))
+    for lx, lab in ((150, "LED 1"), (314, "LED 2")):
+        s.append(line([(lx, 620), (lx, 632)], "#c0392b", 3))
+        s.append(rect(lx - 9, 632, 18, 46, "white", "#222", 2))
+        s.append(text(lx + 15, 660, "100 Ω", 12))
+        s.append(line([(lx, 678), (lx, 702)], "#222", 2.5))
+        s.append(f"<path d='M{lx - 14},702 h28 l-14,24 z' fill='#fff200' stroke='#222' stroke-width='2'/>")
+        s.append(line([(lx - 14, 728), (lx + 14, 728)], "#222", 3))
+        s.append(line([(lx, 728), (lx, 760)], "#222", 2.5))
+        s.append(text(lx + 22, 722, lab, 12, weight="bold"))
+    s.append(text(222, 640, "5 V von Pin 4", 12, "middle", "#c0392b", "bold"))
 
     # Display-Stromversorgung von Pin 2 (5V) und Pin 6 (GND)
     s.append(line([(650, py(2)), (1010, py(2)), (1010, 231)], "#c0392b", 3))
@@ -159,103 +199,39 @@ def wiring():
     s.append(text(895, 262, "Jumper 5V/GND (nur falls Display", 11, "middle", "#555"))
     s.append(text(895, 277, "nicht separat per USB versorgt)", 11, "middle", "#555"))
 
+    # Verstärker MAX98357A mit Lautsprecher
+    s.append(rect(860, 685, 150, 240, "#e3e9f5"))
+    s.append(text(1000, 775, "MAX98357A", 14, "end", weight="bold"))
+    s.append(text(1000, 793, "I²S-Verstärker", 12, "end"))
+    for y, lab in ((720, "VIN"), (750, "BCLK"), (810, "GND"), (870, "DIN"), (900, "LRC")):
+        s.append(text(868, y + 5, lab, 12, weight="bold"))
+    s.append(line([(650, py(4)), (760, py(4)), (760, 720), (860, 720)], "#c0392b", 3))
+    s.append(line([(660, py(12)), (720, py(12)), (720, 750), (860, 750)], "#8e44ad", 2.5))
+    s.append(line([(660, py(34)), (860, py(34))], "#333", 3))
+    s.append(line([(660, py(40)), (800, py(40)), (800, 870), (860, 870)], "#8e44ad", 2.5))
+    s.append(line([(440, py(35)), (400, py(35)), (400, 950), (830, 950), (830, 900), (860, 900)], "#8e44ad", 2.5))
+    s.append(line([(1010, 840), (1045, 840)], "#222", 2.5))
+    s.append(line([(1010, 870), (1045, 870)], "#222", 2.5))
+    s.append(text(1002, 845, "+", 14, "end", weight="bold"))
+    s.append(text(1002, 875, "−", 14, "end", weight="bold"))
+    s.append("<path d='M1045,832 h14 l22,-18 v82 l-22,-18 h-14 z' fill='#ddd' stroke='#222' stroke-width='2'/>")
+    s.append(text(1085, 925, "4–8 Ω, 3 W", 12, "end", "#555"))
+
     # Legende
-    ly = 670
+    ly = 975
     s.append(line([(40, ly), (900, ly)], "#ddd", 1))
     items = [("#27ae60", "GPIO (Eingang, interner Pull-up)"), ("#555", "GND"),
-             ("#c0392b", "5 V"), ("#e67e22", "Flachbandkabel")]
+             ("#c0392b", "5 V"), ("#e67e22", "Flachband"), ("#8e44ad", "I²S (Ton)")]
     x = 40
     for c, t in items:
         s.append(f"<rect x='{x}' y='{ly + 14}' width='22' height='10' fill='{c}'/>")
         s.append(text(x + 30, ly + 24, t, 12))
-        x += 260
-    s.append(text(40, ly + 46, "Keine Widerstände nötig: die Software schaltet die internen Pull-ups ein. "
+        x += 250 if t.startswith("GPIO") else 170
+    s.append(text(40, ly + 46, "Taster ohne Widerstände: die Software schaltet die internen Pull-ups ein. "
                   "Taster drücken = Pin wird auf GND gezogen.", 12, "start", "#555"))
     s.append("</svg>")
-    (OUT / "schaltplan.svg").write_text("\n".join(s))
-
-
-# ------------------------------------------------------------------
-# Bildschirm-Ansichten
-# ------------------------------------------------------------------
-def fake_sample(x, y, w, h, seed=3, clip_id="c"):
-    """Fiktives Mikroskopbild: Zellen."""
-    rnd = random.Random(seed)
-    s = [f"<clipPath id='{clip_id}'><rect x='{x}' y='{y}' width='{w}' height='{h}'/></clipPath>",
-         f"<g clip-path='url(#{clip_id})'>",
-         f"<rect x='{x}' y='{y}' width='{w}' height='{h}' fill='#e9dcc4'/>"]
-    for _ in range(int(w * h / 4200)):
-        cx, cy = x + rnd.uniform(-20, w + 20), y + rnd.uniform(-20, h + 20)
-        r = rnd.uniform(18, 42) * w / 640
-        s.append(f"<ellipse cx='{cx:.0f}' cy='{cy:.0f}' rx='{r:.0f}' ry='{r * rnd.uniform(.7, 1):.0f}' "
-                 f"fill='#d9b8c9' fill-opacity='0.55' stroke='#9c5a83' stroke-width='2'/>")
-        s.append(f"<circle cx='{cx + rnd.uniform(-5, 5):.0f}' cy='{cy + rnd.uniform(-5, 5):.0f}' "
-                 f"r='{r * .3:.0f}' fill='#6b2f5b' fill-opacity='0.8'/>")
-    s.append("</g>")
-    return "".join(s)
-
-
-def ui_button(x, y, w, h, label, fill="#2b2b2b", size=22, fg="white", border="#555"):
-    return (rect(x, y, w, h, fill, border, 12, 2) +
-            text(x + w / 2, y + h / 2 + size * 0.36, label, size, "middle", fg, "bold"))
-
-
-def screen_frame(inner):
-    W, H = 880, 560
-    return (f"<svg xmlns='http://www.w3.org/2000/svg' width='{W}' height='{H}' viewBox='0 0 {W} {H}'>"
-            f"<rect width='{W}' height='{H}' fill='white'/>"
-            f"<rect x='10' y='10' width='860' height='540' rx='22' fill='#111'/>"
-            f"<g transform='translate(40,40)'><rect width='800' height='480' fill='black'/>{inner}</g></svg>")
-
-
-def main_screen():
-    s = [fake_sample(0, 0, 640, 480, clip_id="m")]
-    x, w = 648, 144
-    s.append(text(720, 30, "Zoom 2.4×", 14, "middle", "#ccc"))
-    y = 46
-    for label, h, fill, size in (("Zoom +", 76, "#2b2b2b", 24), ("Zoom −", 76, "#2b2b2b", 24),
-                                 ("1:1", 52, "#2b2b2b", 24), ("Bild", 52, "#2b2b2b", 24),
-                                 ("Foto", 110, "#1f6f3f", 24), ("Beenden", 36, "#3a2020", 16)):
-        s.append(ui_button(x, y, w, h, label, fill, size))
-        y += h + 7
-    (OUT / "ansicht_hauptbild.svg").write_text(screen_frame("".join(s)))
-
-
-def slider_row(y, name, frac, value, enabled=True):
-    c = "white" if enabled else "#777"
-    gx, gw = 102, 160
-    s = [text(8, y + 5, name, 14, "start", c),
-         f"<rect x='{gx}' y='{y - 4}' width='{gw}' height='8' rx='4' fill='#555'/>",
-         f"<rect x='{gx}' y='{y - 4}' width='{gw * frac:.0f}' height='8' rx='4' fill='{'#4a90d9' if enabled else '#555'}'/>",
-         f"<circle cx='{gx + gw * frac:.0f}' cy='{y}' r='13' fill='{'white' if enabled else '#666'}'/>",
-         text(332, y + 5, value, 14, "end", c)]
-    return "".join(s)
-
-
-def settings_screen():
-    pw = 800 - 340
-    ph = pw * 3 / 4
-    s = [fake_sample(0, (480 - ph) / 2, pw, ph, clip_id="p")]
-    g = ["<g transform='translate(460,0)'>",
-         text(8, 26, "Bild-Einstellungen", 18, "start", "white", "bold")]
-    rows = [("Helligkeit", .55, "+0.10"), ("Kontrast", .30, "1.20"),
-            ("Sättigung", .40, "1.20"), ("Schärfe", .19, "1.5")]
-    y = 60
-    for n, f, v in rows:
-        g.append(slider_row(y, n, f, v)); y += 40
-    g.append(ui_button(8, y - 12, 158, 40, "Belichtung: Auto", size=14))
-    g.append(ui_button(174, y - 12, 158, 40, "WB: Fixiert", size=14))
-    y += 48
-    g.append(slider_row(y, "Belicht.-Korr.", .56, "+0.5 EV")); y += 40
-    g.append(slider_row(y, "Belicht.-Zeit", .54, "10 ms", False)); y += 40
-    g.append(slider_row(y, "Verstärkung", .07, "2.0×", False))
-    g.append(ui_button(8, 426, 158, 46, "Standard", size=16))
-    g.append(ui_button(174, 426, 158, 46, "Fertig", "#1f6f3f", 16))
-    g.append("</g>")
-    (OUT / "ansicht_einstellungen.svg").write_text(screen_frame("".join(s) + "".join(g)))
+    (OUT / "schaltplan.svg").write_text("\n".join(s), encoding="utf-8")
 
 
 wiring()
-main_screen()
-settings_screen()
 print("ok")

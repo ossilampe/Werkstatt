@@ -1,66 +1,133 @@
+<p align="center"><img src="mikroskop-ossilampe.png" width="220" alt="ossilampe Mikroskop"></p>
+
 # Digitales Mikroskop
 
-Raspberry Pi 4 + Raspberry Pi HQ-Kamera + offizielles 7"-Touchdisplay, mit eigener Python-App:
-Live-Bild, Digitalzoom bis 8×, Verschieben per Wischen, Bild-Einstellungen und Foto direkt auf eine SMB-Freigabe.
-Bedient wird über Touch-Buttons und vier physische Taster.
+Raspberry Pi 4 + HQ-Kamera + offizielles 7″-Touchdisplay mit eigener Python-App: Live-Bild, Zoom bis 8×, Bild-Einstellungen und Fotos direkt auf eine SMB-Freigabe. Bedient wird per Touch, dazu optional Drehgeber, Taster, LED-Licht und Sprachansagen.
 
-## Bildschirm
+![Hauptansicht](docs/bilder/01_haupt.png)
 
-**Hauptansicht**: Live-Bild (640×480) links, Bedienleiste rechts
+**➡ [Installationsanleitung](ANLEITUNG.md)** · [Verdrahtung](#verdrahtung) · [Alle Menüs](#bedienung)
 
-![Hauptansicht](docs/ansicht_hauptbild.png)
+## Stand
 
-| Button | Funktion |
+| Teil | Stand |
 |---|---|
-| Zoom + / Zoom − | Digitalzoom in Stufen ×1,25, gedrückt halten = weiterzoomen |
+| Live-Bild, Zoom, Foto, Menüs, Vollbild, Autostart | läuft auf Raspberry Pi 4 (2 GB), Raspberry Pi OS Trixie 64-bit mit Desktop |
+| Fotos auf SMB-Freigabe, SMB-Menü | läuft |
+| Drehgeber, Taster, LED-Licht | Software fertig, nur mit simulierten Pins getestet |
+| Sprachansagen | Software fertig, Verstärker noch nicht angeschlossen |
+| Gehäuse (STL) und Fotos vom Gerät | folgen, siehe [gehaeuse](gehaeuse) und [bilder](bilder) |
+
+## Teile
+
+| Teil | Hinweis |
+|---|---|
+| Raspberry Pi 4 | 2 GB reichen |
+| Raspberry Pi HQ-Kamera | IMX477, mit Mikroskop-Objektiv |
+| Raspberry Pi 7″ Touch Display | 800 × 480, am DSI-Anschluss |
+| Netzteil USB-C 5,1 V / 3 A | schwächere Netzteile führen zu Unterspannung |
+| Drehgeber *(optional)* | Zoom |
+| 3 Taster, Schließer *(optional)* | Foto, 1:1, Licht |
+| 2 LEDs weiß, 20 mA, 2 × 100 Ω, BC337, 1 kΩ *(optional)* | Licht |
+| MAX98357A + Lautsprecher 4–8 Ω, 3 W *(optional)* | Sprachansagen |
+
+## Bedienung
+
+### Hauptansicht
+
+| Bedienung | Funktion |
+|---|---|
+| Zoom + / Zoom − | Faktor 1,25 pro Druck, gedrückt halten = weiter |
 | 1:1 | zurück zum Gesamtbild |
-| Bild | öffnet die Bild-Einstellungen |
-| Foto | speichert den sichtbaren Ausschnitt (JPEG) auf den SMB-Server |
-| Beenden | App schließen |
+| Licht | LEDs ein/aus, gelb = an |
+| Menü | Bild, Ton, SMB, System |
+| Foto | speichert den Ausschnitt als JPEG (2028 × 1520) |
+| Beenden | schließt die App |
+| Wischen | verschiebt den gezoomten Ausschnitt |
+| Bild antippen | blendet die Leiste aus, **Steuerung** holt sie zurück |
 
-Oben in der Leiste stehen die Zoomstufe und Meldungen wie „Gespeichert ✓“ oder „Server offline – lokal gespeichert“.
-Im gezoomten Bild verschiebst du den Ausschnitt durch Wischen.
+| Licht an | Gezoomt | Vollbild ohne Leiste |
+|---|---|---|
+| ![Licht](docs/bilder/02_licht.png) | ![Zoom](docs/bilder/03_zoom.png) | ![Vollbild](docs/bilder/04_vollbild.png) |
 
-**Bild-Einstellungen**: das Live-Bild bleibt sichtbar, Änderungen wirken sofort
+Im Vollbild sind oben und unten je etwa 10 % nicht zu sehen, das gespeicherte Foto enthält sie trotzdem.
 
-![Bild-Einstellungen](docs/ansicht_einstellungen.png)
+### Menü
 
-- Helligkeit, Kontrast, Sättigung (0 = Schwarzweiß), Schärfe
-- **Belichtung: Auto** mit Korrektur ±4 EV, oder **Manuell** mit Belichtungszeit (0,1–500 ms) und Verstärkung
-- **WB** (Weißabgleich) wird beim Antippen weitergeschaltet: Auto → Tageslicht → Bewölkt → Innen → Leuchtstoff → Kunstlicht → Glühlampe → **Fixiert** (friert die aktuellen Farben ein)
-- **Standard** setzt alles zurück. Die Werte werden in `~/.config/mikroskop.json` gespeichert.
+![Menü](docs/bilder/05_menue.png)
 
-*(Die Ansichten sind gezeichnete Entwürfe nach dem Code, das Probenbild ist nur ein Platzhalter.)*
+### Menü → Bild
+
+| Belichtung automatisch | Belichtung manuell |
+|---|---|
+| ![Bild automatisch](docs/bilder/06_bild_auto.png) | ![Bild manuell](docs/bilder/07_bild_manuell.png) |
+
+- **Helligkeit, Kontrast, Sättigung** (0 = Schwarzweiß), **Schärfe**
+- **Belichtung Auto** mit Korrektur ±4 EV oder **Manuell** mit Zeit (0,1–500 ms) und Verstärkung
+- **WB** schaltet weiter: Auto → Tageslicht → Bewölkt → Innen → Leuchtstoff → Kunstlicht → Glühlampe → **Fixiert** (friert die aktuellen Farben ein)
+- **Foto heller** hellt nur das gespeicherte Foto auf, 1,00 = unverändert
+- **Standard** setzt die Bildwerte zurück
+
+### Menü → Ton
+
+![Ton](docs/bilder/08_ton.png)
+
+Lautstärke, Probeansage und welche Ansagen gesprochen werden: Start, Zoom, Foto, Menü.
+
+### Menü → SMB
+
+| Eingabe | Passwort anzeigen | Sonderzeichen |
+|---|---|---|
+| ![SMB](docs/bilder/09_smb.png) | ![Passwort](docs/bilder/09_smb_passwort.png) | ![Sonderzeichen](docs/bilder/09_smb_zeichen.png) |
+
+Server, Freigabe, Benutzer und Passwort mit Bildschirmtastatur. Muss [einmal freigegeben](ANLEITUNG.md#5-smb-menü-freigeben) werden. Ist der Server nicht erreichbar, bleiben Fotos auf dem Pi und werden beim nächsten Foto nachgeladen.
+
+*(Die Daten in den Bildern sind Beispiele.)*
+
+### Menü → System
+
+![System](docs/bilder/10_system.png)
+
+Autostart ein/aus.
+
+### Tastatur
+
+`+` `-` Zoom, `0` 1:1, Leertaste Foto, `L` Licht, `B` Bild-Einstellungen, Pfeiltasten verschieben, `Esc` beenden.
 
 ## Verdrahtung
 
 ![Schaltplan](docs/schaltplan.png)
 
-| Taster | Funktion | GPIO (BCM) | Pin | Gegenpol |
-|---|---|---|---|---|
-| S1 | Zoom + | 17 | 11 | GND Pin 9 |
-| S2 | Zoom − | 27 | 13 | GND Pin 9 |
-| S3 | Foto | 22 | 15 | GND Pin 9 |
-| S4 | Reset 1:1 | 23 | 16 | GND Pin 14 |
+| Teil | GPIO (BCM) | Pin |
+|---|---|---|
+| Drehgeber A / B / GND | 17 / 27 / – | 11 / 13 / 9 |
+| Taster Foto | 22 | 15, GND 9 |
+| Taster 1:1 | 23 | 16, GND 14 |
+| Taster Licht | 24 | 18, GND 14 |
+| LEDs über 1 kΩ und BC337 | 13 | 33, 5 V Pin 4, GND 39 |
+| MAX98357A BCLK / LRC / DIN | 18 / 19 / 21 | 12 / 35 / 40, VIN 4, GND 34 |
+| Display 5 V / GND | – | 2 / 6 |
 
-- Kamera über das CSI-Flachband (Anschluss „CAMERA“), Display über das DSI-Flachband (Anschluss „DISPLAY“)
-- Das Display bekommt Strom über die Jumper 5V (Pin 2) und GND (Pin 6), außer es wird separat per USB versorgt
-- Netzteil: offizielles USB-C-Netzteil mit 5,1 V / 3 A, weil Pi, Display und Kamera zusammen einiges ziehen
-- Widerstände brauchst du keine: die internen Pull-ups sind aktiv, ein gedrückter Taster zieht den Pin auf GND
+- **Pi vor dem Verdrahten stromlos machen.**
+- Taster brauchen keine Widerstände, die Pull-ups sind intern.
+- Drehgeber-Module mit **+** nur an **3,3 V** (Pin 1) anschließen, nie an 5 V.
+- LEDs nie direkt an einen GPIO-Pin anschließen.
+- Das Licht wird bewusst nicht gedimmt, PWM gibt oft Streifen im Kamerabild.
 
 ## Dateien
 
 | Datei | Inhalt |
 |---|---|
-| `mikroskop.py` | die App (Picamera2 + PyQt5 + gpiozero) |
-| `ANLEITUNG.md` | Installation, SMB-Freigabe einrichten, Autostart |
-| `mikroskop.desktop` | Autostart-Eintrag für `~/.config/autostart/` |
-| `docs/` | Schaltplan und Bildschirm-Ansichten (SVG + PNG) |
-| `docs/quelle/make_svgs.py` | erzeugt die Zeichnungen neu |
+| `install.sh` | installiert und aktualisiert die App |
+| `mikroskop.py`, `smb_dialog.py` | die App (Picamera2, PyQt5, gpiozero) |
+| `mikroskop-smb`, `smb-menue-einrichten.sh` | Root-Helfer für das SMB-Menü und dessen Freigabe |
+| `lautsprecher-einrichten.sh` | schaltet den MAX98357A ein |
+| `sound/` | Sprachansagen (WAV) |
+| `docs/` | Schaltplan (SVG/PNG, `quelle/make_svgs.py` erzeugt ihn) und Bildschirmfotos |
+| `gehaeuse/`, `bilder/` | Druckdateien und Fotos, folgen |
 
-## Bilder und Datenblätter der Bauteile (offizielle Quellen)
+## Datenblätter
 
-- HQ-Kamera: [Produktseite](https://www.raspberrypi.com/products/raspberry-pi-high-quality-camera/) mit Fotos, Product Brief und mechanischen Zeichnungen
-- 7" Touch Display: [Produktseite](https://www.raspberrypi.com/products/raspberry-pi-touch-display/) und [Product Brief (PDF)](https://datasheets.raspberrypi.com/display/7-inch-display-product-brief.pdf)
-- GPIO-Belegung: [Raspberry Pi Dokumentation](https://www.raspberrypi.com/documentation/computers/raspberry-pi.html#gpio) und [pinout.xyz](https://pinout.xyz/) (interaktiv)
-- Auf dem Pi selbst zeigt der Befehl `pinout` die Belegung direkt im Terminal
+- [HQ-Kamera](https://www.raspberrypi.com/products/raspberry-pi-high-quality-camera/)
+- [7″ Touch Display](https://www.raspberrypi.com/products/raspberry-pi-touch-display/)
+- [GPIO-Belegung](https://pinout.xyz/)

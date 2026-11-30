@@ -1,76 +1,126 @@
-# Mikroskop-App – Einrichtung (Raspberry Pi OS Bookworm)
+# Installationsanleitung
 
-## 1. Pakete
-Auf Raspberry Pi OS meist schon vorhanden, sonst:
+Getestet mit Raspberry Pi 4 (2 GB), HQ-Kamera, 7″ Touch Display und **Raspberry Pi OS Trixie, 64-bit, mit Desktop**.
 
-    sudo apt update
-    sudo apt install python3-picamera2 python3-pyqt5 python3-opengl python3-gpiozero cifs-utils
+## 1. Hardware anschließen
 
-## 2. App kopieren und testen
+Alles **stromlos** verbinden:
 
-    mkdir -p ~/mikroskop
-    cp mikroskop.py ~/mikroskop/
-    chmod +x ~/mikroskop/mikroskop.py
-    python3 ~/mikroskop/mikroskop.py
+- Kamera-Flachband an **CAMERA** (CSI), Display-Flachband an **DISPLAY** (DSI)
+- Display mit Strom versorgen: 5 V an Pin 2, GND an Pin 6
+- Netzteil USB-C, **5,1 V / 3 A**
 
-Vorher die alte Software beenden – die Kamera kann nur ein Programm gleichzeitig nutzen.
+Drehgeber, Taster, LEDs und Verstärker sind optional und können später dazu, siehe [Verdrahtung](README.md#verdrahtung).
 
-## 3. SMB-Freigabe einhängen
-Zugangsdaten ablegen:
+## 2. SD-Karte schreiben
 
-    sudo nano /etc/smb-mikroskop
-      username=DEINUSER
-      password=DEINPASSWORT
-    sudo chmod 600 /etc/smb-mikroskop
-    sudo mkdir -p /mnt/mikroskop
+Mit dem [Raspberry Pi Imager](https://www.raspberrypi.com/software/), Karte ab 16 GB (wird gelöscht):
 
-In `/etc/fstab` eine Zeile ergänzen (Server/Freigabe anpassen, `uid` = dein Benutzer, meist 1000):
+1. Gerät: Raspberry Pi 4
+2. System: **Raspberry Pi OS (64-bit)** mit Desktop
+3. Hostname, Benutzer mit Passwort, WLAN (Land **DE**) und SSH einstellen
+4. Schreiben, Karte in den Pi stecken, starten und ein paar Minuten warten
 
-    //192.168.1.10/Mikroskop  /mnt/mikroskop  cifs  credentials=/etc/smb-mikroskop,uid=1000,gid=1000,iocharset=utf8,vers=3.0,nofail,_netdev,x-systemd.automount,x-systemd.idle-timeout=600  0  0
+## 3. App installieren
 
-Dann:
+Auf dem Pi im Terminal oder per SSH (`ssh BENUTZER@HOSTNAME`):
 
-    sudo systemctl daemon-reload
-    ls /mnt/mikroskop        # hängt die Freigabe automatisch ein
+```bash
+sudo apt update
+sudo apt install -y git
+git clone --depth 1 https://github.com/ossilampe/Werkstatt.git
+cd Werkstatt/Mikroskop
+bash install.sh --autostart
+```
 
-Ist der Server offline, landen Fotos in `~/Bilder/Mikroskop` und werden beim nächsten Foto automatisch nachgeschoben.
+- `install.sh` **ohne** `sudo` starten. Nur für fehlende Pakete fragt es nach dem Passwort.
+- Ohne `--autostart` startet die App nicht automatisch. Das lässt sich in der App unter **Menü → System** umschalten.
+- Die App liegt danach in `~/mikroskop`, auf dem Desktop gibt es das Symbol **Mikroskop**.
 
-## 4. Taster anschließen
-Jeder Taster zwischen GPIO-Pin und GND (interner Pull-up, keine Widerstände nötig).
+Neu starten:
 
-| Funktion | GPIO (BCM) | Pin |
-|---|---|---|
-| Zoom + (halten = weiter) | 17 | 11 |
-| Zoom − (halten = weiter) | 27 | 13 |
-| Foto | 22 | 15 |
-| Reset 1:1 | 23 | 16 |
-| GND | – | 9, 14, 20 … |
+```bash
+sudo reboot
+```
 
-Andere Pins: oben im Skript unter `GPIO_PINS` ändern.
+## 4. Alte Mikroskop-Software abschalten
 
-## 5. Autostart und alte Software abschalten
-Die alte Software findest du meist hier:
+Die Kamera kann nur **ein** Programm gleichzeitig nutzen. Auf einer frisch geschriebenen Karte ist hier nichts zu tun. Sonst findest du die alte Software meist hier:
 
-    ls ~/.config/autostart/
-    cat ~/.config/labwc/autostart ~/.config/wayfire.ini 2>/dev/null | grep -i exec
-    crontab -l
-    systemctl list-units --type=service | grep -iE "micro|cam"
+```bash
+ls ~/.config/autostart/
+crontab -l
+systemctl list-units --type=service | grep -iE "micro|cam"
+```
 
-Dort den alten Eintrag entfernen bzw. auskommentieren und die neue App eintragen:
+## 5. SMB-Menü freigeben
 
-    mkdir -p ~/.config/autostart
-    cp mikroskop.desktop ~/.config/autostart/
+Einhängen darf unter Linux nur der Administrator. Einmalig freigeben:
 
-## Bedienung
-- **Zoom +/−**: Button antippen oder gedrückt halten (bis 8×)
-- **Verschieben**: im gezoomten Bild mit dem Finger wischen
-- **1:1**: zurück zum Gesamtbild
-- **Bild**: öffnet die Bild-Einstellungen (Live-Bild bleibt sichtbar, wird nur kleiner)
-  - Helligkeit, Kontrast, Sättigung (0 = Schwarzweiß), Schärfe
-  - Belichtung Auto mit Korrektur in EV – oder Manuell mit Belichtungszeit (0,1–500 ms) und Verstärkung
-  - Weißabgleich: Auto, Tageslicht, Bewölkt, Innen, Leuchtstoff, Kunstlicht, Glühlampe, **Fixiert** (friert die aktuellen Farben ein)
-  - Werte werden in `~/.config/mikroskop.json` gespeichert und beim Start geladen; „Standard“ setzt alles zurück
-- **Foto**: speichert genau den sichtbaren Ausschnitt (2028×1520 JPEG) auf den Server
-- Tastatur: `+` `−` `0` Leertaste, Pfeiltasten, `Esc`
+```bash
+cd ~/mikroskop
+sudo bash smb-menue-einrichten.sh
+```
 
-Einstellungen (Zoomstufe, Pfade, Pins, lokale Kopie behalten) stehen oben in `mikroskop.py`.
+Danach darf dein Benutzer **ohne Passwort** nur `/usr/local/sbin/mikroskop-smb` mit `set`, `remove` und `status` starten. Rückgängig:
+
+```bash
+sudo rm /etc/sudoers.d/mikroskop-smb /usr/local/sbin/mikroskop-smb
+```
+
+Dann am Display **Menü → SMB**:
+
+1. Server (z. B. `192.168.1.10`), Freigabe (z. B. `Mikroskop` oder `Freigabe/Unterordner`), Benutzer und Passwort eingeben
+2. **Verbinden**, links muss grün **Verbunden** stehen
+3. **Zurück** und ein Foto machen: „Gespeichert ✓“
+
+Das Passwort liegt nur für root lesbar in `/etc/smb-mikroskop`. **Trennen** löscht es. Scheitert das Verbinden, wird die vorherige Verbindung wiederhergestellt.
+
+Am besten legst du auf dem NAS einen eigenen Benutzer an, der nur auf diese Freigabe schreiben darf.
+
+## 6. Lautsprecher (optional)
+
+Ohne Verstärker kommt der Ton aus der 3,5-mm-Buchse. Mit MAX98357A:
+
+```bash
+cd ~/mikroskop
+sudo bash lautsprecher-einrichten.sh
+sudo reboot
+```
+
+Das schaltet die 3,5-mm-Buchse ab. Die alte `config.txt` wird als `config.txt.vor-lautsprecher` gesichert. Lautstärke und Ansagen stellst du unter **Menü → Ton** ein.
+
+## 7. Bild einstellen
+
+1. **Licht** einschalten und scharfstellen
+2. **Menü → Bild**: Belichtung Auto, Korrektur 0
+3. Weißes Papier unter das Objektiv legen, **WB** auf Auto, kurz warten, dann bis **Fixiert** weiterschalten
+4. Sind die Fotos am PC zu dunkel: **Foto heller** erhöhen
+
+Rauscht das Bild oder ruckelt es, fehlt Licht: Die Automatik belichtet dann lange und verstärkt stark.
+
+## Aktualisieren
+
+```bash
+cd ~/Werkstatt && git pull
+cd Mikroskop && bash install.sh
+```
+
+Deine Einstellungen in `~/.config/mikroskop.json` bleiben erhalten. Hat sich `mikroskop-smb` geändert, Schritt 5 wiederholen.
+
+## Anpassen
+
+Oben in `mikroskop.py`: GPIO-Pins, maximaler Zoom, JPEG-Qualität, lokale Kopie behalten (`KEEP_LOCAL_COPY`).
+
+## Fehlersuche
+
+| Problem | Lösung |
+|---|---|
+| App startet nicht | im Terminal `python3 ~/mikroskop/mikroskop.py` starten und die Meldung lesen |
+| `Failed to acquire camera` | ein anderes Programm nutzt die Kamera, oder die App läuft schon |
+| Kamera fehlt | `rpicam-hello --list-cameras`, Flachband prüfen |
+| Blitzsymbol, Abstürze | Netzteil zu schwach, `vcgencmd get_throttled` sollte `0x0` zeigen |
+| Zoom dreht falsch herum | am Drehgeber A und B tauschen |
+| „Server offline – lokal gespeichert“ | Fotos liegen in `~/Bilder/Mikroskop`, Verbindung unter Menü → SMB prüfen |
+| „Erst freigeben“ im SMB-Menü | Schritt 5 ausführen |
+| Kein Ton | Lautstärke unter Menü → Ton, Standardausgang mit `wpctl status` prüfen |
