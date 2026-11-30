@@ -4,7 +4,11 @@
 
 Raspberry Pi 4 + HQ-Kamera + offizielles 7″-Touchdisplay mit eigener Python-App: Live-Bild, Zoom bis 8×, Bild-Einstellungen und Fotos direkt auf eine SMB-Freigabe. Bedient wird per Touch, dazu optional Drehgeber, Taster, LED-Licht und Sprachansagen.
 
-![Hauptansicht](docs/bilder/01_haupt.png)
+| Gesamtbild (1×) | Maximaler Zoom (8×) |
+|---|---|
+| ![Hauptansicht](docs/bilder/01_haupt.png) | ![Maximaler Zoom](docs/bilder/01_haupt_8x.png) |
+
+*Beide Bilder zeigen dieselbe Stelle: die Pins der HDMI-Buchse auf einer Raspberry-Pi-Platine, noch ohne LED-Licht aufgenommen.*
 
 **➡ [Installationsanleitung](ANLEITUNG.md)** · [Verdrahtung](#verdrahtung) · [Alle Menüs](#bedienung)
 
