@@ -30,7 +30,7 @@ from pathlib import Path
 
 from PIL import Image
 from PyQt5.QtCore import Qt, QObject, QEvent, QTimer, pyqtSignal
-from PyQt5.QtGui import QIcon
+from PyQt5.QtGui import QIcon, QPixmap
 # Raspberry Pi OS (labwc/Wayland): Qt läuft über XWayland
 os.environ.setdefault("QT_QPA_PLATFORM", "xcb")
 
@@ -45,6 +45,10 @@ from picamera2.previews.qt import QGlPicamera2
 # ------------------------------------------------------------------
 # Einstellungen
 # ------------------------------------------------------------------
+VERSION = "1.0"
+VERSION_DATE = "30.11.2026"
+GITHUB_TEXT = "github.com/ossilampe/Werkstatt"
+
 SMB_DIR = Path("/mnt/mikroskop")                 # Mountpunkt der SMB-Freigabe
 QUEUE_DIR = Path.home() / "Bilder" / "Mikroskop"  # lokaler Zwischenspeicher
 SETTINGS_FILE = Path.home() / ".config" / "mikroskop.json"
@@ -59,6 +63,7 @@ JPEG_QUALITY = 95
 PHOTO_MAX_GAIN = 2.5         # dunkle Fotos höchstens um diesen Faktor strecken
 
 AUTOSTART_FILE = Path.home() / ".config" / "autostart" / "mikroskop.desktop"
+QR_FILE = Path(__file__).resolve().parent / "github-qr.png"
 ICON_FILE = Path(__file__).resolve().parent / "mikroskop-icon.png"
 SOUND_DIR = Path(__file__).resolve().parent / "sound"
 
@@ -509,8 +514,9 @@ class SoundPanel(QWidget):
 
 
 class SystemPanel(QWidget):
-    """Autostart der App."""
+    """Autostart der App, Version und GitHub."""
     done = pyqtSignal()
+    info_clicked = pyqtSignal()
 
     def __init__(self):
         super().__init__()
@@ -524,6 +530,11 @@ class SystemPanel(QWidget):
         col.addWidget(self.btn)
         col.addWidget(self.info)
         col.addStretch(1)
+        version = QLabel(f"Version {VERSION} vom {VERSION_DATE}")
+        version.setAlignment(Qt.AlignCenter)
+        version.setStyleSheet("color: #ccc;")
+        col.addWidget(version)
+        col.addWidget(panel_button("GitHub", self.info_clicked.emit))
         col.addWidget(panel_button("Fertig", self.done.emit, "foto"))
 
     def refresh(self, error=""):
@@ -546,6 +557,32 @@ class SystemPanel(QWidget):
             self.refresh()
         except OSError as e:
             self.refresh(f"Fehler: {e}")
+
+
+class InfoPanel(QWidget):
+    """Version, GitHub-Adresse und QR-Code."""
+    done = pyqtSignal()
+
+    def __init__(self):
+        super().__init__()
+        col = QVBoxLayout(self)
+        col.setContentsMargins(8, 6, 8, 6)
+        col.setSpacing(6)
+        col.addWidget(panel_title(f"Mikroskop {VERSION}"))
+        col.addWidget(QLabel(f"Stand {VERSION_DATE}, von ossilampe"))
+        qr = QLabel()
+        qr.setAlignment(Qt.AlignCenter)
+        pix = QPixmap(str(QR_FILE))
+        if not pix.isNull():
+            qr.setPixmap(pix.scaled(294, 294, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        col.addWidget(qr, 1)
+        link = QLabel(GITHUB_TEXT)
+        link.setAlignment(Qt.AlignCenter)
+        col.addWidget(link)
+        col.addWidget(panel_button("Zurück", self.done.emit, "foto"))
+
+    def refresh(self):
+        pass
 
 
 # ------------------------------------------------------------------
@@ -602,7 +639,7 @@ QLabel#status { color: #ccc; font-size: 14px; }
 """
 
 
-PAGE_MAIN, PAGE_IMAGE, PAGE_MENU, PAGE_SOUND, PAGE_SYSTEM = range(5)
+PAGE_MAIN, PAGE_IMAGE, PAGE_MENU, PAGE_SOUND, PAGE_SYSTEM, PAGE_INFO = range(6)
 
 
 class MicroscopeWindow(QWidget):
@@ -689,9 +726,12 @@ class MicroscopeWindow(QWidget):
         self.system_panel = SystemPanel()
         for p in (self.sound_panel, self.system_panel):
             p.done.connect(self.close_settings)
+        self.info_panel = InfoPanel()
+        self.info_panel.done.connect(lambda: self.show_page(PAGE_SYSTEM))
+        self.system_panel.info_clicked.connect(lambda: self.show_page(PAGE_INFO))
 
         for page in (main_page, self.settings_panel, menu_page,
-                     self.sound_panel, self.system_panel):
+                     self.sound_panel, self.system_panel, self.info_panel):
             self.side.addWidget(page)
         self.side.setFixedWidth(BUTTON_COL_W)
 
@@ -766,7 +806,7 @@ class MicroscopeWindow(QWidget):
     # --- Seitenleiste umschalten ------------------------------------
     def show_page(self, page):
         panel = {PAGE_IMAGE: self.settings_panel, PAGE_SOUND: self.sound_panel,
-                 PAGE_SYSTEM: self.system_panel}.get(page)
+                 PAGE_SYSTEM: self.system_panel, PAGE_INFO: self.info_panel}.get(page)
         if panel:
             panel.refresh()
         if not self.side.isVisible():     # z. B. Taste B bei ausgeblendeter Leiste

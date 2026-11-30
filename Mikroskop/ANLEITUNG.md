@@ -98,7 +98,7 @@ sudo apt install -y git python3-picamera2 python3-pyqt5 python3-opengl python3-g
 git clone --depth 1 https://github.com/ossilampe/Werkstatt.git
 mkdir -p ~/mikroskop
 cd Werkstatt/Mikroskop
-cp -r mikroskop.py smb_dialog.py mikroskop-smb smb-menue-einrichten.sh lautsprecher-einrichten.sh mikroskop-icon.png sound ~/mikroskop/
+cp -r mikroskop.py smb_dialog.py mikroskop-smb smb-menue-einrichten.sh lautsprecher-einrichten.sh mikroskop-icon.png github-qr.png sound ~/mikroskop/
 python3 ~/mikroskop/mikroskop.py
 ```
 

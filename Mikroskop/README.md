@@ -98,9 +98,11 @@ Server, Freigabe, Benutzer und Passwort mit Bildschirmtastatur. Die Freigabe daf
 
 ### Menü → System
 
-![System](docs/bilder/10_system.png)
+| System | GitHub |
+|---|---|
+| ![System](docs/bilder/10_system.png) | ![GitHub](docs/bilder/11_github.png) |
 
-Autostart ein/aus.
+Autostart ein/aus, Version der App und QR-Code zu dieser Seite.
 
 ### Tastatur
 

@@ -107,7 +107,7 @@ main() {
   [ -f "$quelle/mikroskop.py" ] || { echo "Dateien nicht gefunden: $quelle"; exit 1; }
   mkdir -p "$ZIEL/sound"
   if [ "$quelle" != "$(readlink -f "$ZIEL")" ]; then
-    for p in mikroskop.py smb_dialog.py mikroskop-smb smb-menue-einrichten.sh lautsprecher-einrichten.sh mikroskop-icon.png; do
+    for p in mikroskop.py smb_dialog.py mikroskop-smb smb-menue-einrichten.sh lautsprecher-einrichten.sh mikroskop-icon.png github-qr.png; do
       cp "$quelle/$p" "$ZIEL/"
     done
     cp "$quelle"/sound/*.wav "$ZIEL/sound/"
