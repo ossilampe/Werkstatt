@@ -127,6 +127,8 @@ def svg_ausschnitt(svg_pfad, a, b, breite=1200):
 def main():
     ziel = sys.argv[1]
     readme = open(os.path.join(PROJ, "README.md"), encoding="utf-8").read()
+    readme = re.sub(r"^<p align=\"center\"><img [^
+]*</p>s*", "", readme)   # Icon der GitHub-Seite
     geh = open(os.path.join(PROJ, "gehaeuse", "README.md"), encoding="utf-8").read()
     hinweis = '<p class="hinweis">→ siehe Anhang „Werkstattblatt“ am Ende dieser Anleitung.</p>'
     haupt = md(readme, "", 0, {"![T12-Station im Gehäuse](gehaeuse/bilder/foto_front.jpg)": "",

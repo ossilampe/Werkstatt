@@ -1,3 +1,5 @@
+<p align="center"><img src="../icons/loetkolben.svg" width="160" alt="T12-Lötstation mit 1 Kolben"></p>
+
 # T12-Lötstation mit 1 Kolben
 
 Lötstation für **T12-Spitzen** mit großem Touch-Display, Drehgeber, deutscher Sprachausgabe, temperaturgeregeltem Netzteil-Lüfter, Anschluss für eine Absaugung und **Spitzenprofilen aus Home Assistant**.

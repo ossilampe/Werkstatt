@@ -1,3 +1,5 @@
+<p align="center"><img src="../icons/platine.svg" width="160" alt="T12-Lötstation mit eigener Platine"></p>
+
 # T12 Lötstation – 2 Kolben gleichzeitig
 
 Selbstgebaute Lötstation für **zwei T12-Lötspitzen gleichzeitig**, mit eigenem Touch-Display, Drehgeber, Lüftersteuerung, Anschluss für eine Lötrauch-Absaugung und Sprachausgabe.

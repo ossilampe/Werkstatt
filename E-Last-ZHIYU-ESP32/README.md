@@ -1,3 +1,5 @@
+<p align="center"><img src="../icons/elast.svg" width="160" alt="Elektronische Last"></p>
+
 # Elektronische Last ZHIYU ZPB30A1 mit freier Firmware und ESP32-Display
 
 Eine günstige elektronische Last **ZHIYU ZPB30A1 (60 W, 30 V, 9,99 A)** bekommt eine **freie Firmware** mit serieller Schnittstelle und wird dann von einem **Waveshare ESP32-S3-Touch-LCD-3.5** mit ESPHome bedient: Betriebsart, Sollwert, Ein/Aus, Messwerte, Ah/Wh – auf dem Touch-Display und in Home Assistant.

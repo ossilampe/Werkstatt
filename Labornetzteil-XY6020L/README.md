@@ -1,3 +1,5 @@
+<p align="center"><img src="../icons/netzteil.svg" width="160" alt="Labornetzteil"></p>
+
 # Labornetzteil 0–60 V / 0–20 A mit XY6020L und ESP32-Touch-Display
 
 Ein Labornetzteil aus einem fertigen 60-V/20-A-Schaltnetzteil und dem Abwärtswandler **XY6020L**. Bedient wird es über ein **Waveshare ESP32-S3-Touch-LCD-3.5** mit ESPHome, das den XY6020L per **Modbus RTU** steuert – mit großen Anzeigen, Schutzgrenzen und Anbindung an Home Assistant.
