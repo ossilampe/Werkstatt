@@ -43,17 +43,7 @@ Neu starten:
 sudo reboot
 ```
 
-## 4. Alte Mikroskop-Software abschalten
-
-Die Kamera kann nur **ein** Programm gleichzeitig nutzen. Auf einer frisch geschriebenen Karte ist hier nichts zu tun. Sonst findest du die alte Software meist hier:
-
-```bash
-ls ~/.config/autostart/
-crontab -l
-systemctl list-units --type=service | grep -iE "micro|cam"
-```
-
-## 5. SMB-Menü freigeben
+## 4. SMB-Menü freigeben
 
 Einhängen darf unter Linux nur der Administrator. Einmalig freigeben:
 
@@ -78,7 +68,7 @@ Das Passwort liegt nur für root lesbar in `/etc/smb-mikroskop`. **Trennen** lö
 
 Am besten legst du auf dem NAS einen eigenen Benutzer an, der nur auf diese Freigabe schreiben darf.
 
-## 6. Lautsprecher (optional)
+## 5. Lautsprecher (optional)
 
 Ohne Verstärker kommt der Ton aus der 3,5-mm-Buchse. Mit MAX98357A:
 
@@ -90,7 +80,7 @@ sudo reboot
 
 Das schaltet die 3,5-mm-Buchse ab. Die alte `config.txt` wird als `config.txt.vor-lautsprecher` gesichert. Lautstärke und Ansagen stellst du unter **Menü → Ton** ein.
 
-## 7. Bild einstellen
+## 6. Bild einstellen
 
 1. **Licht** einschalten und scharfstellen
 2. **Menü → Bild**: Belichtung Auto, Korrektur 0
@@ -106,7 +96,7 @@ cd ~/Werkstatt && git pull
 cd Mikroskop && bash install.sh
 ```
 
-Deine Einstellungen in `~/.config/mikroskop.json` bleiben erhalten. Hat sich `mikroskop-smb` geändert, Schritt 5 wiederholen.
+Deine Einstellungen in `~/.config/mikroskop.json` bleiben erhalten. Hat sich `mikroskop-smb` geändert, Schritt 4 wiederholen.
 
 ## Anpassen
 
@@ -122,5 +112,5 @@ Oben in `mikroskop.py`: GPIO-Pins, maximaler Zoom, JPEG-Qualität, lokale Kopie 
 | Blitzsymbol, Abstürze | Netzteil zu schwach, `vcgencmd get_throttled` sollte `0x0` zeigen |
 | Zoom dreht falsch herum | am Drehgeber A und B tauschen |
 | „Server offline – lokal gespeichert“ | Fotos liegen in `~/Bilder/Mikroskop`, Verbindung unter Menü → SMB prüfen |
-| „Erst freigeben“ im SMB-Menü | Schritt 5 ausführen |
+| „Erst freigeben“ im SMB-Menü | Schritt 4 ausführen |
 | Kein Ton | Lautstärke unter Menü → Ton, Standardausgang mit `wpctl status` prüfen |

@@ -84,7 +84,7 @@ Lautstärke, Probeansage und welche Ansagen gesprochen werden: Start, Zoom, Foto
 |---|---|---|
 | ![SMB](docs/bilder/09_smb.png) | ![Passwort](docs/bilder/09_smb_passwort.png) | ![Sonderzeichen](docs/bilder/09_smb_zeichen.png) |
 
-Server, Freigabe, Benutzer und Passwort mit Bildschirmtastatur. Muss [einmal freigegeben](ANLEITUNG.md#5-smb-menü-freigeben) werden. Ist der Server nicht erreichbar, bleiben Fotos auf dem Pi und werden beim nächsten Foto nachgeladen.
+Server, Freigabe, Benutzer und Passwort mit Bildschirmtastatur. Muss [einmal freigegeben](ANLEITUNG.md#4-smb-menü-freigeben) werden. Ist der Server nicht erreichbar, bleiben Fotos auf dem Pi und werden beim nächsten Foto nachgeladen.
 
 *(Die Daten in den Bildern sind Beispiele.)*
 
