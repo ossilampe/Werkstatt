@@ -21,44 +21,36 @@ Mit dem [Raspberry Pi Imager](https://www.raspberrypi.com/software/), Karte ab 1
 3. Hostname, Benutzer mit Passwort, WLAN (Land **DE**) und SSH einstellen
 4. Schreiben, Karte in den Pi stecken, starten und ein paar Minuten warten
 
-## 3. App installieren
+## 3. Alles auf einmal installieren
 
-Auf dem Pi im Terminal oder per SSH (`ssh BENUTZER@HOSTNAME`):
-
-```bash
-sudo apt update
-sudo apt install -y git
-git clone --depth 1 https://github.com/ossilampe/Werkstatt.git
-cd Werkstatt/Mikroskop
-bash install.sh --autostart
-```
-
-- `install.sh` **ohne** `sudo` starten. Nur für fehlende Pakete fragt es nach dem Passwort.
-- Ohne `--autostart` startet die App nicht automatisch. Das lässt sich in der App unter **Menü → System** umschalten.
-- Die App liegt danach in `~/mikroskop`, auf dem Desktop gibt es das Symbol **Mikroskop**.
-
-Neu starten:
+Auf dem Pi im Terminal oder per SSH (`ssh BENUTZER@HOSTNAME`), **ohne** `sudo`:
 
 ```bash
-sudo reboot
+curl -fsSL https://raw.githubusercontent.com/ossilampe/Werkstatt/main/Mikroskop/install.sh | bash
 ```
 
-## 4. SMB-Menü freigeben
+Das Skript fragt zuerst und macht dann alles selbst:
 
-Einhängen darf unter Linux nur der Administrator. Einmalig freigeben:
+| Frage | Vorgabe |
+|---|---|
+| App beim Einschalten automatisch starten? | Ja |
+| SMB-Menü freigeben? (Fotos auf ein NAS) | Ja |
+| Verstärker MAX98357A einschalten? | Nein |
+| Jetzt neu starten? | Nein |
+
+Es installiert fehlende Pakete, lädt die App nach `~/mikroskop`, legt Symbole auf Desktop und im Startmenü an und prüft die Kamera. Das Passwort wird nur gefragt, wenn Administratorrechte nötig sind.
+
+Ohne Fragen, zum Beispiel mit Autostart und SMB-Menü:
 
 ```bash
-cd ~/mikroskop
-sudo bash smb-menue-einrichten.sh
+curl -fsSL https://raw.githubusercontent.com/ossilampe/Werkstatt/main/Mikroskop/install.sh | bash -s -- --keine-fragen --autostart --smb
 ```
 
-Danach darf dein Benutzer **ohne Passwort** nur `/usr/local/sbin/mikroskop-smb` mit `set`, `remove` und `status` starten. Rückgängig:
+Weitere Optionen: `--lautsprecher`, `--alles`.
 
-```bash
-sudo rm /etc/sudoers.d/mikroskop-smb /usr/local/sbin/mikroskop-smb
-```
+## 4. SMB-Freigabe eintragen
 
-Dann am Display **Menü → SMB**:
+Nur wenn du das SMB-Menü freigegeben hast. Am Display **Menü → SMB**:
 
 1. Server (z. B. `192.168.1.10`), Freigabe (z. B. `Mikroskop` oder `Freigabe/Unterordner`), Benutzer und Passwort eingeben
 2. **Verbinden**, links muss grün **Verbunden** stehen
@@ -68,17 +60,9 @@ Das Passwort liegt nur für root lesbar in `/etc/smb-mikroskop`. **Trennen** lö
 
 Am besten legst du auf dem NAS einen eigenen Benutzer an, der nur auf diese Freigabe schreiben darf.
 
-## 5. Lautsprecher (optional)
+## 5. Ton
 
-Ohne Verstärker kommt der Ton aus der 3,5-mm-Buchse. Mit MAX98357A:
-
-```bash
-cd ~/mikroskop
-sudo bash lautsprecher-einrichten.sh
-sudo reboot
-```
-
-Das schaltet die 3,5-mm-Buchse ab. Die alte `config.txt` wird als `config.txt.vor-lautsprecher` gesichert. Lautstärke und Ansagen stellst du unter **Menü → Ton** ein.
+Ohne Verstärker kommt der Ton aus der 3,5-mm-Buchse. Lautstärke und Ansagen stellst du unter **Menü → Ton** ein.
 
 ## 6. Bild einstellen
 
@@ -91,12 +75,64 @@ Rauscht das Bild oder ruckelt es, fehlt Licht: Die Automatik belichtet dann lang
 
 ## Aktualisieren
 
+Den Befehl aus Schritt 3 noch einmal ausführen und die App neu starten. Deine Einstellungen in `~/.config/mikroskop.json` bleiben erhalten.
+
+<a id="manuell"></a>
+## Manuelle Installation (optional)
+
+Nur nötig, wenn du das Skript aus Schritt 3 nicht verwenden willst.
+
+<details>
+<summary>Einzelschritte anzeigen</summary>
+
+### Pakete
+
 ```bash
-cd ~/Werkstatt && git pull
-cd Mikroskop && bash install.sh
+sudo apt update
+sudo apt install -y git python3-picamera2 python3-pyqt5 python3-opengl python3-gpiozero python3-lgpio python3-pil pipewire-bin cifs-utils
 ```
 
-Deine Einstellungen in `~/.config/mikroskop.json` bleiben erhalten. Hat sich `mikroskop-smb` geändert, Schritt 4 wiederholen.
+### App
+
+```bash
+git clone --depth 1 https://github.com/ossilampe/Werkstatt.git
+mkdir -p ~/mikroskop
+cd Werkstatt/Mikroskop
+cp -r mikroskop.py smb_dialog.py mikroskop-smb smb-menue-einrichten.sh lautsprecher-einrichten.sh mikroskop-icon.png sound ~/mikroskop/
+python3 ~/mikroskop/mikroskop.py
+```
+
+Den Autostart schaltest du in der App unter **Menü → System** ein.
+
+### SMB-Menü freigeben
+
+```bash
+cd ~/mikroskop
+sudo bash smb-menue-einrichten.sh
+```
+
+Danach darf dein Benutzer **ohne Passwort** nur `/usr/local/sbin/mikroskop-smb` mit `set`, `remove` und `status` starten.
+
+### Verstärker MAX98357A
+
+```bash
+cd ~/mikroskop
+sudo bash lautsprecher-einrichten.sh
+sudo reboot
+```
+
+Das schaltet die 3,5-mm-Buchse ab. Die bisherige `config.txt` wird als `config.txt.vor-lautsprecher` gesichert.
+
+</details>
+
+## Entfernen
+
+```bash
+rm -rf ~/mikroskop ~/.config/autostart/mikroskop.desktop ~/.local/share/applications/mikroskop.desktop ~/Desktop/Mikroskop.desktop
+sudo rm -f /etc/sudoers.d/mikroskop-smb /usr/local/sbin/mikroskop-smb
+```
+
+Vorher unter **Menü → SMB** auf **Trennen** tippen. Fotos in `~/Bilder/Mikroskop` bleiben erhalten.
 
 ## Anpassen
 
@@ -112,5 +148,5 @@ Oben in `mikroskop.py`: GPIO-Pins, maximaler Zoom, JPEG-Qualität, lokale Kopie 
 | Blitzsymbol, Abstürze | Netzteil zu schwach, `vcgencmd get_throttled` sollte `0x0` zeigen |
 | Zoom dreht falsch herum | am Drehgeber A und B tauschen |
 | „Server offline – lokal gespeichert“ | Fotos liegen in `~/Bilder/Mikroskop`, Verbindung unter Menü → SMB prüfen |
-| „Erst freigeben“ im SMB-Menü | Schritt 4 ausführen |
+| „Erst freigeben“ im SMB-Menü | Schritt 3 noch einmal ausführen und das SMB-Menü freigeben |
 | Kein Ton | Lautstärke unter Menü → Ton, Standardausgang mit `wpctl status` prüfen |

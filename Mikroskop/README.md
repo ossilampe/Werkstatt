@@ -10,7 +10,15 @@ Raspberry Pi 4 + HQ-Kamera + offizielles 7″-Touchdisplay mit eigener Python-Ap
 
 *Beide Bilder zeigen dieselbe Stelle: die Pins der HDMI-Buchse auf einer Raspberry-Pi-Platine, noch ohne LED-Licht aufgenommen.*
 
-**➡ [Installationsanleitung](ANLEITUNG.md)** · [Verdrahtung](#verdrahtung) · [Alle Menüs](#bedienung)
+## Installation
+
+Auf dem Raspberry Pi im Terminal, ohne `sudo`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ossilampe/Werkstatt/main/Mikroskop/install.sh | bash
+```
+
+**➡ [Ausführliche Anleitung](ANLEITUNG.md)** · [manuelle Installation](ANLEITUNG.md#manuell) · [Verdrahtung](#verdrahtung) · [Alle Menüs](#bedienung)
 
 ## Stand
 
@@ -84,7 +92,7 @@ Lautstärke, Probeansage und welche Ansagen gesprochen werden: Start, Zoom, Foto
 |---|---|---|
 | ![SMB](docs/bilder/09_smb.png) | ![Passwort](docs/bilder/09_smb_passwort.png) | ![Sonderzeichen](docs/bilder/09_smb_zeichen.png) |
 
-Server, Freigabe, Benutzer und Passwort mit Bildschirmtastatur. Muss [einmal freigegeben](ANLEITUNG.md#4-smb-menü-freigeben) werden. Ist der Server nicht erreichbar, bleiben Fotos auf dem Pi und werden beim nächsten Foto nachgeladen.
+Server, Freigabe, Benutzer und Passwort mit Bildschirmtastatur. Die Freigabe dafür macht das [Installationsskript](ANLEITUNG.md#3-alles-auf-einmal-installieren). Ist der Server nicht erreichbar, bleiben Fotos auf dem Pi und werden beim nächsten Foto nachgeladen.
 
 *(Die Daten in den Bildern sind Beispiele.)*
 
@@ -122,7 +130,7 @@ Autostart ein/aus.
 
 | Datei | Inhalt |
 |---|---|
-| `install.sh` | installiert und aktualisiert die App |
+| `install.sh` | installiert und aktualisiert alles auf einmal |
 | `mikroskop.py`, `smb_dialog.py` | die App (Picamera2, PyQt5, gpiozero) |
 | `mikroskop-smb`, `smb-menue-einrichten.sh` | Root-Helfer für das SMB-Menü und dessen Freigabe |
 | `lautsprecher-einrichten.sh` | schaltet den MAX98357A ein |
