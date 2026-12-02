@@ -11,6 +11,6 @@ Eigene Geräte und Platinen für die Werkstatt, mit Schaltplan, Platinendaten un
 | <a href="Labornetzteil-XY6020L"><img src="icons/netzteil.svg" width="56" alt="Labornetzteil-XY6020L"></a> | [Labornetzteil-XY6020L](Labornetzteil-XY6020L) | 60-V/20-A-Netzteil + XY6020L (Modbus) + Waveshare ESP32-S3 Touch-LCD 3,5″ | Labornetzteil 0–60 V / 0–20 A mit Touch, Schutzgrenzen, Home Assistant | Entwurf: Konfiguration v1 geschrieben, noch nicht aufgebaut |
 | <a href="Mikroskop"><img src="icons/mikroskop.svg" width="56" alt="Mikroskop"></a> | [Mikroskop](Mikroskop) | Raspberry Pi 3B/4 + HQ-Kamera + offizielles 7″-Touchdisplay, Gestell aus 20-mm-Nutprofil, Fernbedienung mit Drehregler, 12-V-LED-Ring, Verstärker 8002A | Digitales Mikroskop: Zoom bis 8×, Bild-Einstellungen, Fotos auf SMB-Freigabe, Sprachansagen, Video, Montageanleitung | aufgebaut und getestet; STL, Fusion-Dateien und PDF-Anleitung dabei |
 
-**Gehäuse der T12-Station zum Drucken:** [MakerWorld](https://makerworld.com/de/models/3663781-t12-lotstation-esp32-s3-touch-display-2-kolben)
+**Zum Drucken auf MakerWorld:** [T12-Station](https://makerworld.com/de/models/3663781-t12-lotstation-esp32-s3-touch-display-2-kolben) · [Mikroskop](https://makerworld.com/de/models/3732583-microscope-raspberry-pi-hq-camera-7-touchscreen)
 
 **Hinweis:** WLAN-Daten und Passwörter kommen per `!secret` aus der eigenen `secrets.yaml`. Eine Vorlage liegt jeweils als `secrets.yaml.example` im Projektordner.

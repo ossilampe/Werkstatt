@@ -136,7 +136,7 @@ def main():
 <p class="unter">Raspberry Pi 3B/4 · HQ-Kamera · 7″ Touch Display · 20-mm-Nutprofil</p>
 <img src="%s">
 <p class="unter2">Montageanleitung: gedruckte Teile · Zusammenbau · Verdrahtung · Installation · Bedienung</p>
-<p class="quelle">Software und alle Dateien: <a href="%sMikroskop">github.com/ossilampe/Werkstatt/tree/main/Mikroskop</a> · Stand %s</p>
+<p class="quelle">Software und alle Dateien: <a href="%sMikroskop">github.com/ossilampe/Werkstatt/tree/main/Mikroskop</a> · <a href="https://makerworld.com/de/models/3732583-microscope-raspberry-pi-hq-camera-7-touchscreen">MakerWorld</a> · Stand %s</p>
 </div>""" % (datei_url(os.path.join(PROJ, "gehaeuse", "bilder", "mikroskop_front.jpg")), GITHUB_ROOT, STAND)
 
     css = """

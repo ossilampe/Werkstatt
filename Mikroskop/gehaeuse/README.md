@@ -24,7 +24,7 @@ Das Gestell ist aus 20-mm-Nutprofil, alle anderen Teile sind gedruckt. Gebaut wu
 | ![](bilder/render_Bohrschablone_LED_Ring.png) | `Bohrschablone_LED_Ring.stl` | 25 × 15 × 2 | 1 | Bohrhilfe beim LED-Ring-Halter |
 | | `Kamera_Abdeckung` | | 1 | Deckel über der Kamera-Platine (braun auf den Fotos), bisher nur als Fusion-Datei |
 
-Die Fusion-360-Dateien liegen in [fusion](fusion). Für das Display-Gehäuse gibt es zusätzlich das Bambu-Studio-Projekt `Display_Gehaeuse.3mf`.
+Alle Druckdateien gibt es auch auf [MakerWorld](https://makerworld.com/de/models/3732583-microscope-raspberry-pi-hq-camera-7-touchscreen). Die Fusion-360-Dateien liegen in [fusion](fusion). Für das Display-Gehäuse gibt es zusätzlich das Bambu-Studio-Projekt `Display_Gehaeuse.3mf`.
 
 **Druck:** PLA oder PETG, 0,2 mm Schichthöhe, 3 Wände, 15–20 % Füllung. Display-Gehäuse und Objektivhalter brauchen Stützen.
 

@@ -1,5 +1,7 @@
 # MakerWorld – Texte zum Einfügen
 
+Veröffentlicht: https://makerworld.com/de/models/3732583-microscope-raspberry-pi-hq-camera-7-touchscreen
+
 ## Titel
 
 Digitales Mikroskop mit Raspberry Pi, HQ-Kamera und 7″-Touch – Gestell, Gehäuse, Fernbedienung

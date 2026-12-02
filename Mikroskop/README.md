@@ -10,7 +10,7 @@ Raspberry Pi 4 oder 3B + HQ-Kamera + offizielles 7″-Touchdisplay mit eigener P
 
 *Unter dem Objektiv liegt ein Raspberry Pi 4. Oben 1×, unten 8× Zoom.*
 
-**[Video: Menüs, Funktionen und Sprachansagen](docs/video/mikroskop_demo.mp4)** · **[Montageanleitung](gehaeuse/README.md)** · **[MakerWorld-Paket](makerworld)**
+**[MakerWorld: Druckdateien und Anleitung](https://makerworld.com/de/models/3732583-microscope-raspberry-pi-hq-camera-7-touchscreen)** · **[Video (30 s)](docs/video/mikroskop_30s.mp4)** · [Video mit allen Menüs](docs/video/mikroskop_demo.mp4) · **[Montageanleitung](gehaeuse/README.md)**
 
 ### Zoomstufen (echte Fotos)
 
