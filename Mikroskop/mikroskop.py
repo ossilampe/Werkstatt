@@ -7,7 +7,7 @@ Funktionen
 - Live-Bild im Vollbild mit Touch-Buttons (Zoom +/-, 1:1, Foto, Bild, Beenden)
 - Verschieben des Ausschnitts durch Wischen auf dem Bild (wenn gezoomt)
 - Antippen des Bildes blendet die Leiste aus, "Steuerung" holt sie zurück
-- Drehgeber für den Zoom, Taster für Foto, 1:1 und Licht an GPIO
+- Drehgeber für den Zoom, Taster für Foto (GPIO10), 1:1 und Licht an GPIO
 - Sprachansagen (Zoom, Foto gespeichert, ...), Lautstärke einstellbar
 - Foto = aktueller (gezoomter) Bildausschnitt -> SMB-Freigabe
   Ist der Server nicht erreichbar, wird lokal zwischengespeichert und
@@ -45,8 +45,8 @@ from picamera2.previews.qt import QGlPicamera2
 # ------------------------------------------------------------------
 # Einstellungen
 # ------------------------------------------------------------------
-VERSION = "1.0"
-VERSION_DATE = "30.11.2026"
+VERSION = "1.1"
+VERSION_DATE = "01.12.2026"
 GITHUB_TEXT = "github.com/ossilampe/Werkstatt"
 
 SMB_DIR = Path("/mnt/mikroskop")                 # Mountpunkt der SMB-Freigabe
@@ -54,7 +54,8 @@ QUEUE_DIR = Path.home() / "Bilder" / "Mikroskop"  # lokaler Zwischenspeicher
 SETTINGS_FILE = Path.home() / ".config" / "mikroskop.json"
 KEEP_LOCAL_COPY = False                           # True = Bild auch lokal behalten
 
-CAMERA_SIZE = (2028, 1520)   # HQ-Kamera Binning-Modus, 4:3, flüssig auf dem Pi 4
+CAMERA_SIZE = (2028, 1520)   # HQ-Kamera Binning-Modus, 4:3 (Größe der Fotos)
+PREVIEW_SIZE = (800, 600)    # Live-Bild auf dem Pi 3 und älter: eigener kleiner Bildstrom
 ZOOM_STEP = 1.25             # Faktor pro Druck auf Zoom +/- am Display
 ZOOM_MAX = 8.0               # maximaler Digitalzoom
 TAP_LIMIT = 12               # Pixel: darunter gilt eine Berührung als Antippen
@@ -71,7 +72,7 @@ SOUND_DIR = Path(__file__).resolve().parent / "sound"
 ENCODER_A = 17        # Pin 11
 ENCODER_B = 27        # Pin 13  (Drehrichtung falsch: A und B tauschen)
 GPIO_PINS = {
-    "snapshot": 22,   # Pin 15
+    "snapshot": 10,   # Pin 19
     "reset": 23,      # Pin 16
     "light": 24,      # Pin 18
 }
@@ -94,7 +95,7 @@ DEFAULTS = {
     "Awb": "Auto",           # Weißabgleich-Modus oder "Locked"
     "ColourGains": None,     # (rot, blau) bei "Locked"
     "PhotoGamma": 1.5,       # gespeichertes Foto aufhellen (1 = unverändert wie Live-Bild)
-    "Volume": 0.6,           # Lautstärke der Ansagen, 0 = aus
+    "Volume": 1.0,           # Lautstärke der Ansagen, 0 = aus
     "SayStart": True,        # welche Ansagen gesprochen werden
     "SayZoom": True,
     "SayPhoto": True,
@@ -1014,10 +1015,43 @@ class MicroscopeWindow(QWidget):
         super().closeEvent(ev)
 
 
+def is_slow_pi():
+    """Pi 3 und älter: Das volle Kamerabild ist für die Grafik zu groß."""
+    try:
+        model = Path("/proc/device-tree/model").read_text()
+    except OSError:
+        return False
+    return not any(f"Raspberry Pi {n}" in model for n in ("4", "5", "Compute Module 4",
+                                                          "Compute Module 5"))
+
+
+def fix_preview_range():
+    """Sagt der Grafik, dass das YUV-Live-Bild den vollen Wertebereich nutzt.
+
+    Ohne den Hinweis ist das Live-Bild dunkler und kontrastreicher als das Foto.
+    """
+    from picamera2.previews import gl_helpers
+    YUV_COLOR_SPACE_HINT, SAMPLE_RANGE_HINT = 0x327B, 0x327C
+    ITU_REC601, YUV_FULL_RANGE, EGL_NONE = 0x327F, 0x3282, 0x3038
+    original = gl_helpers.eglCreateImageKHR
+
+    def create_image(display, context, target, buffer, attribs):
+        values = list(attribs)
+        if gl_helpers.str_to_fourcc("YU12") in values and values[-1] == EGL_NONE:
+            values[-1:] = [YUV_COLOR_SPACE_HINT, ITU_REC601,
+                           SAMPLE_RANGE_HINT, YUV_FULL_RANGE, EGL_NONE]
+        return original(display, context, target, buffer, values)
+
+    gl_helpers.eglCreateImageKHR = create_image
+
+
 def main():
     picam2 = Picamera2()
-    config = picam2.create_preview_configuration(
-        main={"size": CAMERA_SIZE, "format": "XBGR8888"}, buffer_count=4)
+    streams = {"main": {"size": CAMERA_SIZE, "format": "XBGR8888"}}
+    if is_slow_pi():
+        streams.update(lores={"size": PREVIEW_SIZE, "format": "YUV420"}, display="lores")
+        fix_preview_range()
+    config = picam2.create_preview_configuration(buffer_count=4, **streams)
     picam2.configure(config)
     picam2.options["quality"] = JPEG_QUALITY
 
