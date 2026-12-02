@@ -129,7 +129,16 @@ def main():
     geh = re.sub(r"^# .*\n", "", geh, count=1)
     geh = geh.replace("![Mikroskop von vorn](bilder/mikroskop_front.jpg)\n", "")
     montage = "<h2 id='montage'>Montage</h2>" + md(geh, "gehaeuse", 1)
-    rest = md("\n".join(teil[k] for k in ("Verdrahtung", "Installation", "Bedienung")), "", 0)
+    rest = md("\n".join(teil[k] for k in ("Teile", "Verdrahtung", "Installation", "Bedienung")), "", 0)
+    # Links auf Abschnitte, die im PDF stehen, springen innerhalb des PDFs
+    for ziel_alt, ziel_neu in ((GITHUB + "README.md#teile", "#teile"),
+                               (GITHUB + "README.md#verdrahtung", "#verdrahtung"),
+                               (GITHUB + "README.md#bedienung", "#bedienung"),
+                               (GITHUB + "docs/schaltplan.png", "#verdrahtung"),
+                               (GITHUB + "gehaeuse/README.md", "#montage"),
+                               (GITHUB + "gehaeuse/fusion", GITHUB_ROOT + "Mikroskop/gehaeuse/fusion")):
+        montage = montage.replace('href="%s"' % ziel_alt, 'href="%s"' % ziel_neu)
+        rest = rest.replace('href="%s"' % ziel_alt, 'href="%s"' % ziel_neu)
 
     titelseite = """<div class="titel">
 <h1>Digitales Mikroskop</h1>
