@@ -34,7 +34,8 @@ Die eigentliche Regelung macht eine **fertige, günstige T12-Steuerplatine** (ST
 - Eine große Kachel, Ist-/Solltemperatur groß, Leistungsbalken, Status in Farbe (HEIZT, BEREIT, STANDBY, SCHLÄFT, KÜHLT AB, KEINE SPITZE, Fehler)
 - **Kachel antippen:** 1× = auswählen, 2× = ein/aus (keine extra Tasten). Nach Stromausfall sind alle Kolben **aus**
 - Schmale **Zeitlinie am Kachelrand**: gelb = Zeit bis Standby, blau = Zeit bis Schlafen – läuft von oben nach unten ab, Griffbewegung füllt sie wieder
-- **Drehgeber:** drehen = ±5 °C, lang = Menü. 3 s nach dem letzten Dreh: Wert gespeichert + Ansage „Temperatur gespeichert“
+- **Drehgeber auf der Hauptseite:** drehen = Feld wählen (Kachel weiß umrandet, Festwert-Tasten, Menü), drücken auf die Kachel = Temperatur einstellen (Kachel dunkelorange, drehen = ±5 °C), erneut drücken = fertig. Festwert/Menü: drücken = auslösen. Lang drücken = Menü. 3 s nach dem letzten Dreh: Wert gespeichert + Ansage „Temperatur gespeichert“. Ein/Aus bleibt bewusst beim Touch
+- **Menüs komplett mit dem Drehgeber:** drehen = Zeile/Kachel wählen (oranger Rahmen), drücken = Wert bearbeiten (Zeile voll orange, drehen ändert den Wert), erneut drücken = speichern. Schalter und Knöpfe löst ein Druck direkt aus. „Zurück“ ist das erste wählbare Feld. Lang drücken = Bearbeiten beenden bzw. eine Ebene zurück
 - 3 **Festwert-Tasten** – mit Spitzenprofil die 3 Temperaturen der eingesetzten Spitze
 - **Spitzenprofile** aus einer einfachen Datei in Home Assistant; nach einem Spitzenwechsel erscheint automatisch die Auswahl
 - Einschalten **ohne Kolben/Spitze gesperrt** – Hinweis im Display und Ansage
@@ -224,6 +225,16 @@ Im Standby steht das Ziel in Klammern, die Linie wird blau (Zeit bis Schlafen). 
 
 ### Menü
 Über die Taste „Menü“ oder Drehgeber lang drücken. Alle Menüs springen nach 20 s zurück.
+
+**Bedienung mit dem Drehgeber** (in allen Menüs, Touch geht weiterhin):
+
+| Aktion | ohne Auswahl / Zeile gewählt | Zeile in Bearbeitung (voll orange) |
+|---|---|---|
+| drehen | nächste/vorige Zeile bzw. Kachel (oranger Rahmen) | Wert ändern (gleiche Schritte wie −/+) |
+| kurz drücken | Wertzeile: Bearbeiten starten · Schalter: umschalten · Knopf/Kachel: auslösen | fertig, Wert wird gespeichert |
+| lang drücken | eine Ebene zurück (Einstellseite → Menü → Hauptseite) | Bearbeiten beenden |
+
+„Zurück“ ist auf jeder Unterseite das erste wählbare Feld. Nach 20 s ohne Bedienung verschwindet die Markierung.
 
 ![Menü](docs/03-menue.svg)
 

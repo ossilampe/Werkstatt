@@ -306,4 +306,144 @@ inline int spitzen_wechsel() {
   return -1;
 }
 
+// ---------------------------------------------------------------- Drehgeber-Bedienung in den Menüs
+// drehen = Zeile wählen (oranger Rahmen) · drücken = Wertzeile bearbeiten (voll orange), drehen ändert
+// den Wert über die vorhandenen −/+ Tasten · erneut drücken = fertig. Schalter/Knöpfe/Kacheln: drücken = auslösen.
+inline lv_obj_t *nav_scr = nullptr;    // Seite, auf der die Auswahl gilt
+inline lv_obj_t *nav_obj = nullptr;    // markierte Zeile / Kachel / Taste
+inline int nav_idx = -1;
+inline bool nav_edit = false;          // Wert wird gerade eingestellt
+constexpr uint32_t NAV_FARBE = 0xFF8C00;
+constexpr uint32_t NAV_KACHEL = 0xFFFFFF;     // Rahmen der gewählten Kachel (orange = aktiver Kolben)
+constexpr uint32_t NAV_KACHEL_EDIT = 0x5A3000; // Kachel, deren Temperatur gerade eingestellt wird
+inline lv_obj_t *nav_kachel[2] = {nullptr, nullptr};   // Kacheln A/B der Hauptseite (on_boot)
+inline int nav_kachel_nr(lv_obj_t *o) {
+  for (int i = 0; i < 2; i++) if (o != nullptr && o == nav_kachel[i]) return i;
+  return -1;
+}
+
+inline const char *nav_knopftext(lv_obj_t *b) {
+  for (uint32_t i = 0; i < lv_obj_get_child_count(b); i++) {
+    lv_obj_t *c = lv_obj_get_child(b, i);
+    if (lv_obj_check_type(c, &lv_label_class)) return lv_label_get_text(c);
+  }
+  return "";
+}
+
+// alle bedienbaren Elemente der aktuellen Seite, in der Reihenfolge der YAML (ohne "Zurück")
+inline std::vector<lv_obj_t *> nav_liste() {
+  std::vector<lv_obj_t *> v;
+  lv_obj_t *s = lv_scr_act();
+  for (uint32_t i = 0; i < lv_obj_get_child_count(s); i++) {
+    lv_obj_t *c = lv_obj_get_child(s, i);
+    if (lv_obj_has_flag(c, LV_OBJ_FLAG_HIDDEN) || lv_obj_check_type(c, &lv_label_class)) continue;
+    if (lv_obj_check_type(c, &lv_button_class)) {
+      if (strstr(nav_knopftext(c), "Zurück") != nullptr) v.insert(v.begin(), c);   // "Zurück" zuerst
+      else v.push_back(c);
+      continue;
+    }
+    if (lv_obj_get_child_count(c) > 0) v.push_back(c);   // Zeile oder Kachel
+  }
+  return v;
+}
+
+struct NavTeile { lv_obj_t *minus = nullptr, *plus = nullptr, *knopf = nullptr, *sw = nullptr; };
+inline NavTeile nav_teile(lv_obj_t *o) {
+  NavTeile t;
+  if (lv_obj_check_type(o, &lv_button_class)) { t.knopf = o; return t; }
+  std::vector<lv_obj_t *> kn;
+  for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
+    lv_obj_t *c = lv_obj_get_child(o, i);
+    if (lv_obj_check_type(c, &lv_switch_class)) t.sw = c;
+    else if (lv_obj_check_type(c, &lv_button_class)) kn.push_back(c);
+  }
+  if (kn.size() >= 2) { t.minus = kn[0]; t.plus = kn[1]; }   // Reihenfolge in der YAML: − dann +
+  else if (kn.size() == 1) t.knopf = kn[0];
+  else if (t.sw == nullptr) t.knopf = o;                     // Kachel: selbst anklicken
+  return t;
+}
+
+inline void nav_rahmen(lv_obj_t *o, bool an) {
+  if (an) {
+    lv_obj_set_style_border_width(o, 3, 0);
+    lv_obj_set_style_border_color(o, lv_color_hex(nav_kachel_nr(o) >= 0 ? NAV_KACHEL : NAV_FARBE), 0);
+    lv_obj_set_style_border_opa(o, LV_OPA_COVER, 0);
+  } else {
+    lv_obj_remove_local_style_prop(o, LV_STYLE_BORDER_WIDTH, 0);
+    lv_obj_remove_local_style_prop(o, LV_STYLE_BORDER_COLOR, 0);
+    lv_obj_remove_local_style_prop(o, LV_STYLE_BORDER_OPA, 0);
+  }
+}
+inline void nav_voll(lv_obj_t *o, bool an) {
+  if (an) lv_obj_set_style_bg_color(o, lv_color_hex(nav_kachel_nr(o) >= 0 ? NAV_KACHEL_EDIT : NAV_FARBE), 0);
+  else lv_obj_remove_local_style_prop(o, LV_STYLE_BG_COLOR, 0);
+}
+
+inline void nav_reset() {
+  if (nav_obj != nullptr) {
+    nav_rahmen(nav_obj, false);
+    if (nav_edit) nav_voll(nav_obj, false);
+  }
+  nav_obj = nullptr; nav_idx = -1; nav_edit = false;
+  nav_scr = lv_scr_act();
+}
+// Seite gewechselt (Touch, Zeitablauf …) -> Auswahl der alten Seite löschen
+inline void nav_pruefen() { if (nav_scr != lv_scr_act()) nav_reset(); }
+
+// Rückgabe: 0 = erledigt, ±1 = Solltemperatur des gewählten Kolbens ändern (Kachel in Bearbeitung)
+inline int nav_drehen(int r) {
+  nav_pruefen();
+  if (nav_edit && nav_obj != nullptr) {
+    if (nav_kachel_nr(nav_obj) >= 0) return r > 0 ? 1 : -1;
+    NavTeile t = nav_teile(nav_obj);
+    lv_obj_t *b = r > 0 ? t.plus : t.minus;
+    if (b != nullptr) lv_obj_send_event(b, LV_EVENT_CLICKED, nullptr);
+    return 0;
+  }
+  std::vector<lv_obj_t *> v = nav_liste();
+  if (v.empty()) return 0;
+  int n = (int) v.size();
+  int i = nav_idx < 0 ? (r > 0 ? 0 : n - 1) : ((nav_idx + r) % n + n) % n;   // im Kreis durchlaufen
+  if (nav_obj != nullptr) nav_rahmen(nav_obj, false);
+  nav_idx = i; nav_obj = v[i];
+  nav_rahmen(nav_obj, true);
+  return 0;
+}
+
+// Rückgabe: 0 = nur gewählt/Bearbeiten begonnen, 1 = Wert fertig (speichern), 2 = Knopf/Kachel ausgelöst
+inline int nav_druecken() {
+  nav_pruefen();
+  if (nav_obj == nullptr) { nav_drehen(1); return 0; }
+  int k = nav_kachel_nr(nav_obj);
+  if (k >= 0) {
+    auswahl = k;
+    nav_edit = !nav_edit;
+    nav_voll(nav_obj, nav_edit);
+    return nav_edit ? 0 : 1;
+  }
+  NavTeile t = nav_teile(nav_obj);
+  if (t.plus != nullptr) {
+    nav_edit = !nav_edit;
+    nav_voll(nav_obj, nav_edit);
+    return nav_edit ? 0 : 1;
+  }
+  if (t.sw != nullptr) {
+    if (lv_obj_has_state(t.sw, LV_STATE_CHECKED)) lv_obj_remove_state(t.sw, LV_STATE_CHECKED);
+    else lv_obj_add_state(t.sw, LV_STATE_CHECKED);
+    lv_obj_send_event(t.sw, LV_EVENT_VALUE_CHANGED, nullptr);
+    return 1;
+  }
+  if (t.knopf != nullptr) { lv_obj_send_event(t.knopf, LV_EVENT_CLICKED, nullptr); return 2; }
+  return 0;
+}
+
+// langer Druck: zuerst Bearbeiten beenden (true), sonst false -> eine Ebene zurück
+inline bool nav_abbrechen() {
+  nav_pruefen();
+  if (!nav_edit || nav_obj == nullptr) return false;
+  nav_edit = false;
+  nav_voll(nav_obj, false);
+  return true;
+}
+
 }  // namespace t12

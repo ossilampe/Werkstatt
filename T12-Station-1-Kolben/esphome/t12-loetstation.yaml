@@ -25,7 +25,7 @@
 #  Testseite (erste Version): W:\archive\t12-loetstation_2026-11-19_testseite.yaml
 # =====================================================================
 substitutions:
-  fw_version: "2026.11.20e"
+  fw_version: "2026.12.03d"
   # 2 = zwei Kolben (Kacheln A und B), 1 = ein Kolben (eine breite Kachel, Modul B entfällt)
   anzahl_kolben: "1"
   # Adresse deines Home Assistant (für die Spitzenprofile in /config/www/t12_profile.yaml)
@@ -46,6 +46,7 @@ esphome:
           }
           id(codec).set_volume(id(laut) / 100.0f);
           t12::anzahl = ${anzahl_kolben};
+          t12::nav_kachel[0] = id(kachel_a); t12::nav_kachel[1] = id(kachel_b);
           id(prof_anzahl) = t12::profile_aus_flash();   // Profile auch ohne WLAN
           id(profil_cfg_setzen).execute();
           if (t12::anzahl == 1) {
@@ -588,6 +589,7 @@ script:
   - id: anzeigen
     then:
       - lambda: |-
+          t12::nav_pruefen();
           lv_obj_t *kachel[2] = {id(kachel_a), id(kachel_b)};
           lv_obj_t *ist[2]    = {id(t_ist_a), id(t_ist_b)};
           lv_obj_t *soll[2]   = {id(t_soll_a), id(t_soll_b)};
@@ -625,7 +627,7 @@ script:
             } else {
               t12::sichtbar(zeit[i], false);
             }
-            t12::setze_rahmen(kachel[i], t12::auswahl == i ? 0xFF8C00 : 0x1F1F1F);
+            t12::setze_rahmen(kachel[i], t12::nav_obj == kachel[i] ? t12::NAV_KACHEL : (t12::auswahl == i ? 0xFF8C00 : 0x1F1F1F));
           }
           // Kopfzeile
           std::string kopf;
@@ -736,6 +738,7 @@ interval:
   - interval: 1s
     then:
       - script.execute: luefter
+      - lambda: 'if (t12::nav_obj != nullptr && millis() - id(letzte_bedienung) > 20000) t12::nav_reset();'
       # Spitzenwechsel erkannt -> Profilauswahl
       - lambda: |-
           int w = t12::spitzen_wechsel();
@@ -772,12 +775,10 @@ sensor:
                 int s = lv_roller_get_selected(id(pop_rol)->obj);
                 if (s + 1 < n) lv_roller_set_selected(id(pop_rol)->obj, s + 1, LV_ANIM_ON);
           else:
-            - if:
-                condition:
-                  lvgl.page.is_showing: seite_haupt
-                then:
-                  - script.execute: {id: soll_aendern, delta: 5, absolut: 0}
-                  - script.execute: dreh_gespeichert
+            - lambda: |-
+                int t = t12::nav_drehen(1);                 // Auswahl bzw. Wert
+                if (t != 0) { id(soll_aendern).execute(5 * t, 0); id(dreh_gespeichert).execute(); }
+            - script.execute: anzeigen
     on_anticlockwise:
       - lambda: 'id(letzte_bedienung) = millis();'
       - if:
@@ -788,12 +789,10 @@ sensor:
                 int s = lv_roller_get_selected(id(pop_rol)->obj);
                 if (s > 0) lv_roller_set_selected(id(pop_rol)->obj, s - 1, LV_ANIM_ON);
           else:
-            - if:
-                condition:
-                  lvgl.page.is_showing: seite_haupt
-                then:
-                  - script.execute: {id: soll_aendern, delta: -5, absolut: 0}
-                  - script.execute: dreh_gespeichert
+            - lambda: |-
+                int t = t12::nav_drehen(-1);                 // Auswahl bzw. Wert
+                if (t != 0) { id(soll_aendern).execute(5 * t, 0); id(dreh_gespeichert).execute(); }
+            - script.execute: anzeigen
   - platform: dallas_temp
     id: nt_temp
     name: "Netzteil Temperatur"
@@ -843,7 +842,7 @@ binary_sensor:
     filters:
       - delayed_on: 20ms
     on_click:
-      # kurz: Kolben wechseln (in Menüs: zurück zur Hauptseite)
+      # kurz: gewähltes Feld bearbeiten / speichern / auslösen
       - min_length: 20ms
         max_length: 500ms
         then:
@@ -855,15 +854,14 @@ binary_sensor:
               then:
                 - script.execute: popup_ok        # Profilauswahl bestätigen
               else:
-                - if:
-                    condition:
-                      lvgl.page.is_showing: seite_haupt
-                    then:
-                      - lambda: 'if (t12::anzahl == 2) t12::auswahl = 1 - t12::auswahl;'
-                      - script.execute: anzeigen
-                    else:
-                      - lvgl.page.show: seite_haupt
-      # lang: Menü
+                - lambda: |-
+                          int r = t12::nav_druecken();
+                          if (r == 1) {                                   // Wert fertig -> speichern
+                            if (lv_scr_act() == id(seite_kolben)->obj) id(cfg_speichern).execute();
+                            global_preferences->sync();
+                          }
+                - script.execute: anzeigen
+      # lang: Hauptseite -> Menü; im Menü: Bearbeiten beenden, sonst eine Ebene zurück
       - min_length: 800ms
         max_length: 5s
         then:
@@ -872,7 +870,28 @@ binary_sensor:
               condition:
                 lambda: 'return t12::popup < 0;'
               then:
-                - lvgl.page.show: seite_menue
+                - if:
+                    condition:
+                      lvgl.page.is_showing: seite_haupt
+                    then:
+                      - if:
+                          condition:
+                            lambda: 'return !t12::nav_abbrechen();'
+                          then:
+                            - lvgl.page.show: seite_menue
+                      - script.execute: anzeigen
+                    else:
+                      - if:
+                          condition:
+                            lambda: 'return !t12::nav_abbrechen();'
+                          then:
+                            - if:
+                                condition:
+                                  lvgl.page.is_showing: seite_menue
+                                then:
+                                  - lvgl.page.show: seite_haupt
+                                else:
+                                  - lvgl.page.show: seite_menue
 
 text_sensor:
   - platform: wifi_info
