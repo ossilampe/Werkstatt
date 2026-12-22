@@ -6,8 +6,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cmath>
+#include <algorithm>
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
+
+#include <esp_system.h>
 
 namespace t12 {
 
@@ -27,6 +31,15 @@ struct Kolben {
   // Wunsch des Bedieners (ESP ist der Chef)
   bool w_ein = false;         // nach Neustart immer AUS
   int code_alt = -1;          // letzter Zustand (für Ansagen)
+  bool bereit_gesagt = false; // "Kolben bereit" schon angesagt (Pendeln um den Sollwert -> nicht wiederholen)
+  int bereit_ziel = -1;       // Zieltemperatur bei dieser Ansage
+  bool boost_ende_gesendet = false;  // "M 2" für diesen Kalt-Boost schon geschickt
+  // versetztes Aufheizen: eingeschaltet, wartet aber, bis der andere Kolben fast warm ist
+  bool start_frei = false;    // darf heizen (bleibt bis zum Ausschalten)
+  bool wartet = false;
+  bool aufgewacht = false;    // Griff hat das Modul aus Standby/Schlaf geweckt
+  uint32_t start_ms = 0;      // Beginn des Wartens bzw. des Heizens
+  int vin_min = 0;            // niedrigste gemeldete Modulspannung seit dem Start (V x10)
   bool spitze_weg = false;    // "keine Spitze" gesehen -> nach dem Einsetzen Profil abfragen
 };
 
@@ -34,6 +47,9 @@ inline Kolben K[2];
 inline int anzahl = 2;       // 1 oder 2 Kolben (substitution anzahl_kolben)
 constexpr int HEISS = 60;     // ab hier gilt die Spitze nach dem Ausschalten als "kühlt ab" (°C)
 inline int auswahl = 0;       // 0 = A, 1 = B (Drehgeber stellt diesen Kolben)
+// Kalt-Boost (Modus 4) so viele °C vor dem Sollwert beenden -> kaum Überschwingen beim Aufheizen.
+// Das Display schickt dann "M 2" (normaler Betrieb); geht schon mit Modul-Firmware v4.
+inline int boost_ende = 25;   // °C, im Menü "Boost endet vor Soll" (0 = Modul entscheidet, 10 s)
 inline int cfg_kolben = 0;    // Kolben auf der Einstellungsseite
 
 inline bool online(int i) { return K[i].last != 0 && (esphome::millis() - K[i].last) < 2000; }
@@ -76,9 +92,11 @@ inline void zeile(int i, const std::vector<uint8_t> &bytes) {
       ESP_LOGW("t12", "Modul %c: Zeile unlesbar: %s", 'A' + i, s.c_str());
       return;
     }
+    if (k.last != 0 && k.start_frei && k.modus < 2 && v[4] >= 2 && esphome::millis() - k.start_ms > 3000) k.aufgewacht = true;
     k.ist = v[0]; k.soll = v[1]; k.ziel = v[2]; k.pwr = v[3]; k.modus = v[4]; k.fehler = v[5];
     k.vin = v[6]; k.ntc = v[7]; k.griff = v[8]; k.ein = v[9]; k.link = v[10];
     k.modus_s = (n >= 12) ? v[11] : -1;          // ab Modul-Firmware v4
+    if (k.vin > 0 && (k.vin_min == 0 || k.vin < k.vin_min)) k.vin_min = k.vin;
     k.last = esphome::millis();
   } else if (s.rfind("$CFG,", 0) == 0) {
     int v[CFG_N];
@@ -97,11 +115,65 @@ inline void zeile(int i, const std::vector<uint8_t> &bytes) {
 
 inline std::vector<uint8_t> text(const char *t) { return std::vector<uint8_t>(t, t + strlen(t)); }
 
+// true (einmal je Kalt-Boost), wenn das Display jetzt "M 2" schicken soll
+inline bool boost_beenden(int i) {
+  Kolben &k = K[i];
+  if (k.modus != 4) { k.boost_ende_gesendet = false; return false; }
+  if (k.boost_ende_gesendet || !k.w_ein || k.fehler) return false;
+  if (boost_ende <= 0 || k.ist + boost_ende < k.soll) return false;
+  k.boost_ende_gesendet = true;
+  return true;
+}
+
+// Beide Kolben sollen nie gleichzeitig aus kalt aufheizen (Spitzenstrom am Netzteil). Wer zuerst eingeschaltet
+// wird, heizt; der andere wartet, bis dem ersten höchstens HEIZ_ABSTAND °C fehlen (längstens 45 s).
+// Gilt auch, wenn beide Griffe gleichzeitig aus Standby/Schlaf wecken. Ein Kolben, der schon arbeitet,
+// wird nie angehalten.
+constexpr int HEIZ_ABSTAND = 30;
+inline bool heizt_auf(int i) {
+  const Kolben &k = K[i];
+  if (!k.w_ein || !k.start_frei || !online(i) || k.fehler) return false;
+  if (k.modus < 2 && esphome::millis() - k.start_ms > 3000) return false;      // Standby/Schlaf
+  return k.ist + HEIZ_ABSTAND < k.soll;
+}
+inline void start_abstimmen(int i) {
+  Kolben &k = K[i];
+  if (!k.w_ein) { k.start_frei = k.wartet = k.aufgewacht = false; return; }
+  if (k.aufgewacht) {                       // geweckt, während der andere aufheizt -> hinten anstellen
+    k.aufgewacht = false;
+    if (anzahl == 2 && k.ist + HEIZ_ABSTAND < k.soll && heizt_auf(1 - i)) k.start_frei = false;
+  }
+  if (k.start_frei) return;
+  uint32_t jetzt = esphome::millis();
+  bool vorher = k.wartet;
+  if (anzahl == 2 && heizt_auf(1 - i)) {
+    if (!vorher) { k.wartet = true; k.start_ms = jetzt; }
+    if (jetzt - k.start_ms < 45000) return;
+  }
+  k.wartet = false;
+  k.start_frei = true;
+  k.start_ms = jetzt;
+  if (vorher) ESP_LOGI("t12", "Kolben %c: darf jetzt aufheizen", 'A' + i);
+}
+
+// Grund des letzten Starts (Seite System): "Strom war weg" heißt, das Netzteil hat abgeschaltet
+inline const char *startgrund() {
+  switch (esp_reset_reason()) {
+    case ESP_RST_POWERON: return "Strom war weg / eingeschaltet";
+    case ESP_RST_BROWNOUT: return "5 V eingebrochen";
+    case ESP_RST_PANIC: return "Programmabsturz";
+    case ESP_RST_INT_WDT: case ESP_RST_TASK_WDT: case ESP_RST_WDT: return "Programm hing";
+    case ESP_RST_SW: return "Neustart / Update";
+    default: return "unbekannt";
+  }
+}
+
 // Befehle an das Modul: Solltemperatur + Ein/Aus (dient zugleich als Lebenszeichen)
 inline std::vector<uint8_t> befehl(int i, int soll) {
   Kolben &k = K[i];
+  start_abstimmen(i);
   char b[128];
-  int n = snprintf(b, sizeof(b), "S %d\nE %d\n", soll, k.w_ein ? 1 : 0);
+  int n = snprintf(b, sizeof(b), "S %d\nE %d\n", soll, k.w_ein && k.start_frei ? 1 : 0);
   if (online(i) && !k.cfg_ok)
     n += snprintf(b + n, sizeof(b) - n, "G\n");                              // Einstellungen nachfordern
   else if (online(i))
@@ -111,13 +183,13 @@ inline std::vector<uint8_t> befehl(int i, int soll) {
   return text(b);
 }
 
-// Zustandscode: 0 offline, 1 aus, 2 schläft, 3 standby, 4 heizt, 5 bereit, 6 boost, 7 keine Spitze, 8 Fehler, 9 kühlt ab
+// Zustandscode: 0 offline, 1 aus, 2 schläft, 3 standby, 4 heizt, 5 bereit, 6 boost, 7 keine Spitze, 8 Fehler, 9 kühlt ab, 10 wartet auf den anderen Kolben
 inline int code(int i) {
   const Kolben &k = K[i];
   if (!online(i)) return 0;
   if (k.fehler & 1) return 7;
   if (k.fehler) return 8;
-  if (!k.ein) return 1;
+  if (!k.ein) return k.wartet ? 10 : 1;
   switch (k.modus) {
     case 0: return 2;
     case 1: return 3;
@@ -144,6 +216,7 @@ inline const char *status(int i, uint32_t &farbe) {
     case 5: farbe = 0x3CC85A; return "BEREIT";
     case 6: farbe = 0xFF8C00; return "BOOST";
     case 7: farbe = 0xFFC107; return "KEINE SPITZE";
+    case 10: farbe = 0xFFC107; return i == 0 ? "WARTET AUF B" : "WARTET AUF A";
     case 9: farbe = 0x4FC3F7; return "KÜHLT AB";
     default:
       farbe = 0xE53935;
@@ -290,6 +363,21 @@ inline const Profil *profil(int idx) {
 // Standby-Wünsche des gewählten Profils übernehmen (p = nullptr: Profile aus -> Modulwerte lassen)
 inline void profil_cfg(int i, const Profil *p) {
   for (int c = 0; c < 3; c++) K[i].prof_cfg[c] = p ? p->cfg[c] : -1;
+}
+
+// true (einmal), wenn das Modul alle Profilwerte übernommen hat -> dauerhaft speichern ("W").
+// Danach gilt nur noch, was im Modul steht: von Hand geänderte Werte bleiben auch nach Neustart erhalten.
+inline bool profil_uebernommen(int i) {
+  Kolben &k = K[i];
+  if (!online(i) || !k.cfg_ok) return false;
+  bool offen = false;
+  for (int c = 0; c < 3; c++) {
+    if (k.prof_cfg[c] < 0) continue;
+    if (k.cfg[c] != k.prof_cfg[c]) return false;
+    offen = true;
+  }
+  for (int c = 0; c < 3; c++) k.prof_cfg[c] = -1;
+  return offen;
 }
 
 // Wert kommt gerade aus dem Spitzenprofil?
@@ -444,6 +532,96 @@ inline bool nav_abbrechen() {
   nav_edit = false;
   nav_voll(nav_obj, false);
   return true;
+}
+
+// ---------------------------------------------------------------- Rundinstrumente (Anzeige "Rund")
+// Zifferblatt 0..450 °C über 270°, Mitte (111,108) im 222x222-Feld; wird nur bei Änderung neu gezeichnet
+struct Rund { int ist = -1, soll = -1, pwr = -1; uint32_t farbe = 0; bool gueltig = false; };
+inline Rund R[2];
+constexpr int RUND_MAX = 450;
+
+inline float rund_winkel(int grad) { return 135.0f + 270.0f * std::min(RUND_MAX, std::max(0, grad)) / RUND_MAX; }
+
+inline void rund_bogen(lv_layer_t *l, int x, int y, int r, int breite, float von, float bis, uint32_t farbe) {
+  if (bis - von < 1.0f) return;
+  lv_draw_arc_dsc_t d;
+  lv_draw_arc_dsc_init(&d);
+  d.center.x = x; d.center.y = y;
+  d.radius = r; d.width = breite;
+  d.start_angle = von >= 360.0f ? von - 360.0f : von;
+  d.end_angle = bis >= 360.0f ? bis - 360.0f : bis;
+  d.color = lv_color_hex(farbe);
+  lv_draw_arc(l, &d);
+}
+inline void rund_linie(lv_layer_t *l, float x1, float y1, float x2, float y2, int breite, uint32_t farbe, bool rund) {
+  lv_draw_line_dsc_t d;
+  lv_draw_line_dsc_init(&d);
+  d.p1.x = x1; d.p1.y = y1; d.p2.x = x2; d.p2.y = y2;
+  d.width = breite; d.color = lv_color_hex(farbe);
+  d.round_start = rund; d.round_end = rund;
+  lv_draw_line(l, &d);
+}
+// Strich vom Radius r1 bis r2 beim Winkel w
+inline void rund_strich(lv_layer_t *l, int x, int y, float w, int r1, int r2, int breite, uint32_t farbe, bool rund = false) {
+  float c = cosf(w * 0.0174533f), s = sinf(w * 0.0174533f);
+  rund_linie(l, x + c * r1, y + s * r1, x + c * r2, y + s * r2, breite, farbe, rund);
+}
+
+inline void rund_zeichnen(lv_event_t *e) {
+  lv_obj_t *o = (lv_obj_t *) lv_event_get_target(e);
+  const Rund &r = R[(int) (intptr_t) lv_event_get_user_data(e)];
+  lv_layer_t *l = lv_event_get_layer(e);
+  lv_area_t a;
+  lv_obj_get_coords(o, &a);
+  int x = a.x1 + 111, y = a.y1 + 108;
+
+  // Zifferblatt
+  lv_draw_rect_dsc_t z;
+  lv_draw_rect_dsc_init(&z);
+  z.bg_color = lv_color_hex(0x0E0E0E);
+  z.radius = LV_RADIUS_CIRCLE;
+  lv_area_t k = {x - 92, y - 92, x + 92, y + 92};
+  lv_draw_rect(l, &z, &k);
+
+  // Farbring: Grund, Warnbereich ab 400 °C, Ist-Temperatur in der Farbe des Zustands
+  rund_bogen(l, x, y, 92, 10, 135, 405, 0x3A3A3A);
+  rund_bogen(l, x, y, 92, 10, rund_winkel(400), 405, 0x6E1F1C);
+  if (r.gueltig) rund_bogen(l, x, y, 92, 10, 135, rund_winkel(r.ist), r.farbe);
+
+  // Teilung alle 25 °C, Zahlen alle 100 °C
+  static const char *const zahl[5] = {"0", "100", "200", "300", "400"};
+  for (int t = 0; t <= RUND_MAX; t += 25) {
+    bool gross = t % 100 == 0;
+    rund_strich(l, x, y, rund_winkel(t), gross ? 72 : 75, 79, gross ? 3 : 1, t >= 400 ? 0xE53935 : (gross ? 0xD0D0D0 : 0x7A7A7A));
+  }
+  lv_draw_label_dsc_t b;
+  lv_draw_label_dsc_init(&b);
+  b.font = lv_obj_get_style_text_font(o, LV_PART_MAIN);
+  b.color = lv_color_hex(0x9A9A9A);
+  b.align = LV_TEXT_ALIGN_CENTER;
+  int h = lv_font_get_line_height(b.font);
+  for (int n = 0; n < 5; n++) {
+    float w = rund_winkel(n * 100) * 0.0174533f;
+    int mx = x + (int) lroundf(cosf(w) * 60), my = y + (int) lroundf(sinf(w) * 61);
+    lv_area_t f = {mx - 16, my - h / 2, mx + 16, my - h / 2 + h - 1};
+    b.text = zahl[n];
+    lv_draw_label(l, &b, &f);
+  }
+
+  // Leistung: Balken unten zwischen den Enden des Rings
+  rund_linie(l, x - 34, y + 66, x + 34, y + 66, 6, 0x333333, true);
+  if (r.pwr > 0) rund_linie(l, x - 34, y + 66, x - 34 + 68 * std::min(100, r.pwr) / 100, y + 66, 6, 0xFF8C00, true);
+
+  // Soll = weißer Strich über dem Ring, Ist = roter Zeiger
+  rund_strich(l, x, y, rund_winkel(r.soll), 80, 96, 4, 0xFFFFFF);
+  if (r.gueltig) rund_strich(l, x, y, rund_winkel(r.ist), 54, 80, 4, 0xFF4B3A, true);
+}
+
+inline void rund_setzen(int i, lv_obj_t *o, bool gueltig, int ist, int soll, int pwr, uint32_t farbe) {
+  Rund &r = R[i];
+  if (r.gueltig == gueltig && r.ist == ist && r.soll == soll && r.pwr == pwr && r.farbe == farbe) return;
+  r.gueltig = gueltig; r.ist = ist; r.soll = soll; r.pwr = pwr; r.farbe = farbe;
+  lv_obj_invalidate(o);
 }
 
 }  // namespace t12

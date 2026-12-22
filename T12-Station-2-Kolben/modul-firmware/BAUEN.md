@@ -1,6 +1,6 @@
 # Modul-Firmware selbst bauen
 
-Die fertige Datei ist [`t12_uart_v4.bin`](t12_uart_v4.bin). Wer sie selbst übersetzen will:
+Die fertige Datei ist [`t12_uart_v5.bin`](t12_uart_v5.bin). Wer sie selbst übersetzen will:
 
 1. **STM32CubeIDE 1.12.1** installieren (mit dieser Version wurde die Firmware entwickelt):
    [Spiegel beim Autor](https://github.com/deividAlfa/stm32_soldering_iron_controller/releases/tag/CubeIDE_v1.12.1) – das Setup ist von STMicroelectronics signiert.
@@ -25,4 +25,4 @@ Die fertige Datei ist [`t12_uart_v4.bin`](t12_uart_v4.bin). Wer sie selbst über
 Hinweise
 - Unter Windows aus Claude/anderen Shells: `.bat` mit vollem Pfad aufrufen (`NoDefaultCurrentDirectoryInExePath`).
 - In `uart_remote.h` schaltet `#define T12_UART_REMOTE` die UART-Fernsteuerung ein; auskommentiert entsteht wieder die normale OLED-Firmware.
-- Versionen: v1 erste UART-Version · v2 Einstellungen lesen/schreiben · v3 Boost/Standby-Fehler behoben · v4 Laufzeit der Betriebsart (Zeitlinie).
+- Versionen: v1 erste UART-Version · v2 Einstellungen lesen/schreiben · v3 Boost/Standby-Fehler behoben · v4 Laufzeit der Betriebsart (Zeitlinie) · v5 Kalt-Boost endet 25 °C vor dem Sollwert statt nach fester Zeit (weniger Überschwingen), einstellbar mit `C 5 <°C>`.

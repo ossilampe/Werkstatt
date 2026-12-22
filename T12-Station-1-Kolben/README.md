@@ -6,7 +6,7 @@ Lötstation für **T12-Spitzen** mit großem Touch-Display, Drehgeber, deutscher
 
 Die eigentliche Regelung macht eine **fertige, günstige T12-Steuerplatine** (STM32), die eine **eigene Firmware** bekommt und per UART vom ESP32-Display gesteuert wird. Am Modul selbst wird nichts mehr bedient – alles läuft über Touch und Drehgeber.
 
-> **Stand 22.11.2026:** Station im eigenen 3D-Druck-Gehäuse aufgebaut und mit **einem** Modul getestet (Heizen, Regeln, Standby, alle Menüs, Ansagen, Profile). Lüfter/IR-Sensor/DS18B20 sind programmiert; das Gehäuse der Absaugung folgt.
+> **Stand 22.12.2026** (Display-Firmware 2026.12.22i): dieselbe Firmware wie die [Station mit 2 Kolben](../T12-Station-2-Kolben), die im eigenen 3D-Druck-Gehäuse läuft. Mit einem einzelnen Modul wurde zuletzt der Stand vom 22.11.2026 getestet. Lüfter und IR-Sensor sind programmiert, aber noch nicht im Betrieb bestätigt; das Gehäuse der Absaugung folgt.
 
 > Die Variante mit 2 Kolben steht im Ordner [`T12-Station-2-Kolben`](../T12-Station-2-Kolben).  Die Variante mit eigener Platine (KiCad, JLCPCB) liegt in [`T12-Loetstation`](../T12-Loetstation).
 
@@ -38,9 +38,12 @@ Die eigentliche Regelung macht eine **fertige, günstige T12-Steuerplatine** (ST
 - **Menüs komplett mit dem Drehgeber:** drehen = Zeile/Kachel wählen (oranger Rahmen), drücken = Wert bearbeiten (Zeile voll orange, drehen ändert den Wert), erneut drücken = speichern. Schalter und Knöpfe löst ein Druck direkt aus. „Zurück“ ist das erste wählbare Feld. Lang drücken = Bearbeiten beenden bzw. eine Ebene zurück
 - 3 **Festwert-Tasten** – mit Spitzenprofil die 3 Temperaturen der eingesetzten Spitze
 - **Spitzenprofile** aus einer einfachen Datei in Home Assistant; nach einem Spitzenwechsel erscheint automatisch die Auswahl
+- **Zwei Anzeigen** für die Hauptseite: „Klassisch“ (große Ziffern, Leistungsbalken) oder „Rund“ (Rundinstrument mit Zeiger, Farbring und Soll-Strich), umschaltbar im Menü → Display; dort auch Helligkeit und Dimmzeit
+- **Display-Pflege:** Nach 5 Minuten (einstellbar) ohne Bedienung – nur bei ausgeschalteten, kalten Kolben – zeigt das Display Zufallspixel, damit sich die Hauptseite nicht einprägt. Berühren oder Drehen beendet das. Von Hand starten: Menü → Display
 - Einschalten **ohne Kolben/Spitze gesperrt** – Hinweis im Display und Ansage
-- **Standby/Schlafen/Boost** im Modul, einstellbar im Menü; Kalt-Boost (kurz +50 °C beim Aufheizen) mit Anzeige „Soll 280 (330) °C“
-- **Ansagen** (deutsche Stimme): bereit, kühlt ab, schläft, keine Spitze, Fehler, Verbindung unterbrochen, Temperatur gespeichert, Lötstation bereit
+- **Standby/Schlafen/Boost** im Modul, einstellbar im Menü; Kalt-Boost (kurz +50 °C beim Aufheizen) mit Anzeige „Soll 280 (330) °C“; der Kalt-Boost endet 25 °C vor dem Sollwert, damit die Spitze kaum überschwingt
+- **Töne:** je ein eigener Ton beim Ein- und Ausschalten eines Kolbens
+- **Ansagen** (deutsche Stimme): bereit, Standby, schläft, keine Spitze, Fehler, Verbindung unterbrochen, Temperatur gespeichert, Lötstation bereit
 - **Netzteil-Lüfter** nach DS18B20 (Start-/Volllast-Temperatur einstellbar), **Absaugung** mit 5 Modi: Auto (läuft, solange ein Kolben bewegt wird + Nachlauf), Hand (IR-Sensor an der Absaugung + eigener Nachlauf), Auto + Hand, immer an, aus
 - Menüs springen nach **20 s** ohne Bedienung zur Hauptseite zurück
 - Sicherheit: das Modul regelt selbst; meldet sich der ESP 30 s nicht, geht es in Standby; Übertemperatur/Fehler schaltet das Modul ab
@@ -120,7 +123,7 @@ GND und 3,3 V findest du mit dem Durchgangsprüfer (GND = Masse, 3,3 V = Kühlfa
 
 **Wichtig:** Viele ST-Link-Nachbauten haben eine alte Firmware (V2J21…). Dann geht nur der „HLA“-Modus – genau den nutzen die Skripte (`interface/stlink-hla.cfg`, `transport select hla_swd`). Der Chip meldet nur 64 KB, die Firmware braucht aber den zweiten 64-KB-Block – daher `set FLASH_SIZE 0x20000`.
 
-**Erst-Einrichtung (empfohlen):** Vor dem Umbau einmal die offene Firmware von deividAlfa ([KSGER_v2_OLED](https://github.com/deividAlfa/stm32_soldering_iron_controller/releases)) mit OLED aufspielen und im Menü die Spitze **kalibrieren**. Diese Einstellungen übernimmt die UART-Firmware. Die Datei [`modul-firmware/t12_uart_v4.bin`](modul-firmware/t12_uart_v4.bin) ist diese Firmware mit unserer UART-Erweiterung; wie man sie selbst baut, steht in [`modul-firmware/BAUEN.md`](modul-firmware/BAUEN.md).
+**Erst-Einrichtung (empfohlen):** Vor dem Umbau einmal die offene Firmware von deividAlfa ([KSGER_v2_OLED](https://github.com/deividAlfa/stm32_soldering_iron_controller/releases)) mit OLED aufspielen und im Menü die Spitze **kalibrieren**. Diese Einstellungen übernimmt die UART-Firmware. Die Datei [`modul-firmware/t12_uart_v5.bin`](modul-firmware/t12_uart_v5.bin) ist diese Firmware mit unserer UART-Erweiterung; wie man sie selbst baut, steht in [`modul-firmware/BAUEN.md`](modul-firmware/BAUEN.md).
 
 ## Anschlussplan
 
@@ -177,7 +180,7 @@ Alles auf einem Blatt zum Ausdrucken: Lüfter-Schaltplan, die Stiftleiste des Di
 4. Profildatei nach `/config/www/t12_profile.yaml` kopieren (siehe unten)
 5. Im Device Builder **Install** – beim ersten Mal per USB, danach drahtlos
 
-Getestet mit **ESPHome 2026.11** (ESP-IDF, LVGL 9). Die Sprachdateien wurden mit der Windows-Stimme „Hedda“ erzeugt (16 kHz, mono) – eigene WAVs mit gleichem Namen gehen auch.
+Getestet mit **ESPHome 2026.12** (ESP-IDF, LVGL 9). Die Sprachdateien wurden mit der Windows-Stimme „Hedda“ erzeugt (16 kHz, mono) – eigene WAVs mit gleichem Namen gehen auch.
 
 ## Spitzenprofile (Home Assistant)
 
@@ -199,7 +202,7 @@ Eine einfache Textdatei in Home Assistant: **`/config/www/t12_profile.yaml`** (i
 | Standby min | Minuten ohne Bewegung bis Standby, 0 = nie, max. 60 *(freiwillig)* |
 | Schlafen min | Minuten bis Schlafen (Heizung aus), 1–120 *(freiwillig)* |
 
-Die drei Standby-Werte gehen beim Auswählen der Spitze ans Modul (nur in den Arbeitsspeicher, der Flash wird nicht beschrieben) und erscheinen auch in **Menü → Kolben & Standby** mit dem Hinweis „Standby-Werte aus dem Spitzenprofil“. Wer dort von Hand verstellt, hat Vorrang bis zur nächsten Spitzenwahl. Fehlen die Werte in der Zeile, bleiben die Menüwerte. Nach einem Neustart des Moduls schickt die Station die Profilwerte automatisch erneut.
+Die drei Standby-Werte gehen **einmal beim Auswählen der Spitze** ans Modul und werden dort dauerhaft gespeichert. Danach gilt, was im Modul steht: Werte, die du in **Menü → Kolben & Standby** von Hand änderst, bleiben auch nach einem Neustart erhalten, bis du wieder eine Spitze auswählst. Fehlen die Werte in der Zeile, bleiben die Menüwerte. Änderst du die Standby-Werte in der Profildatei, wirken sie erst bei der nächsten Spitzenwahl.
 
 Regeln: eine Zeile pro Spitze, max. 20 Spitzen, Temperaturen 150–450 °C, Zeilen mit `#` werden ignoriert. Fehlt Temperatur 2/3, wird Temperatur 1 genommen.
 
@@ -239,7 +242,7 @@ Im Standby steht das Ziel in Klammern, die Linie wird blau (Zeit bis Schlafen). 
 ![Menü](docs/03-menue.svg)
 
 ### Kolben & Standby
-Standby-Temperatur, Standby nach, Schlafen nach, Boost und Boost-Dauer – die Werte stehen im Modul und werden beim Verlassen gespeichert.
+Standby-Temperatur, Standby nach, Schlafen nach und Boost (Kalt-Boost beim Aufheizen: Soll + Boost, in 5-°C-Schritten) – diese Werte stehen im Modul und werden beim Verlassen gespeichert. Dazu **„Boost endet vor Soll“** (Standard 25 °C, 5-°C-Schritte, 0 = aus): so viele °C vor dem Sollwert beendet das Display den Kalt-Boost, damit die Spitze kaum überschwingt. Mehr = sanfter, weniger = schneller.
 
 ![Kolben & Standby](docs/04-kolben-standby.svg)
 
@@ -257,6 +260,13 @@ Lautstärke, Pieptöne, Sprachausgabe und die einzelnen Ansagen; „Test“ spie
 Drei eigene Festwerte (ohne Profil), Spitzenprofile an/aus, neu laden und Spitze von Hand wählen.
 
 ![Festwerte](docs/07-festwerte.svg)
+
+### Display
+Anzeige der Hauptseite „Klassisch“ (Ziffern und Balken) oder „Rund“ (Rundinstrumente mit Zeiger), Helligkeit (10–100 %), Dimmen und Display-Pflege nach 1–30 Minuten oder nie, Display-Pflege von Hand starten.
+
+![Display](docs/11-display.svg)
+
+![Anzeige Rund](docs/12-hauptseite-rund.svg)
 
 ### System
 Verbindung, Spannung, Griff-Temperatur und Fehler der Module, Firmware-Stand, WLAN-Adresse.
@@ -285,7 +295,7 @@ UART 115200 8N1, Textzeilen. Ausführlich im Kopf von [`modul-firmware/quellcode
 | `E 1` / `E 0` | ein / aus (aus = Schlaf, Griff weckt nicht) |
 | `M n` | Betriebsart 0 Schlaf · 1 Standby · 2 Betrieb · 3 Boost |
 | `G` | Einstellungen lesen → `$CFG,…` |
-| `C n w` | Einstellung n setzen (0 Standby-°C, 1 Standby s, 2 Schlafen s, 3 Boost +°C, 4 Boost s) |
+| `C n w` | Einstellung n setzen (0 Standby-°C, 1 Standby s, 2 Schlafen s, 3 Boost +°C, 4 Boost s, 5 Kalt-Boost endet so viele °C vor dem Sollwert – ab v5, Standard 25, 0 = erst nach Boost-Dauer) |
 | `W` | Einstellungen im Flash speichern → `$SAVED` |
 | `P` / `?` | Lebenszeichen / Status sofort |
 
@@ -301,8 +311,9 @@ Der ESP schickt alle 2 s Solltemperatur und EIN/AUS als Lebenszeichen. Das Modul
 | „only supports deprecated HLA“ | ST-Link-Firmware alt → Skripte nutzen schon HLA |
 | Display: „keine Verbindung zum Modul“ | GND verbunden? TX/RX am ESP tauschen; UART-Firmware drauf? |
 | Temperatur kurz ~50 °C zu hoch | Kalt-Boost (10 s), Anzeige „Soll 280 (330)“ – normal |
-| „lese Einstellungen …“ bleibt | Modul-Firmware älter als v2 → `t12_uart_v4.bin` flashen |
+| „lese Einstellungen …“ bleibt | Modul-Firmware älter als v2 → `t12_uart_v5.bin` flashen |
 | Zeitlinie fehlt | Modul-Firmware älter als v4 |
+| Temperatur schießt beim Aufheizen weit über den Sollwert | Der Kalt-Boost lief volle 10 s auf Soll + Boost. Ab Display-Firmware 2026.12.03e beendet das Display den Kalt-Boost 25 °C vor dem Sollwert (`M 2`, geht schon mit Modul-Firmware v4). Modul-Firmware v5 macht das zusätzlich selbst (`C 5`) |
 | „keine Profile geladen“ | `ha_url` prüfen; Datei unter `/config/www/`? Im Browser `http://<HA>:8123/local/t12_profile.yaml` öffnen |
 
 ## Gehäuse
@@ -329,7 +340,7 @@ T12-Station-1-Kolben/
 │  ├─ t12/sound/*.wav          Ansagen und Töne
 │  └─ www/t12_profile*.yaml    Profildatei + Testdatei
 ├─ modul-firmware/
-│  ├─ t12_uart_v4.bin          fertige Modul-Firmware
+│  ├─ t12_uart_v5.bin          fertige Modul-Firmware
 │  ├─ quellcode/               uart_remote.c/.h + Patch für user_main.c/settings.c
 │  └─ BAUEN.md                 selbst übersetzen
 ├─ werkzeuge/                  OpenOCD-Skripte: sichern, Drahttest, flashen, zurück

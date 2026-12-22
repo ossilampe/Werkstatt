@@ -18,9 +18,11 @@
  *   C <n> <w>   Einstellung n auf Wert w setzen (nur im RAM), Antwort "$CFG,..."
  *                 0 Standby-Temperatur degC   1 Standby nach s (0 = aus)   2 Schlafen nach s
  *                 3 Boost +degC               4 Boost-Dauer s
+ *                 5 Kalt-Boost endet so viele degC vor dem Sollwert (0 = erst nach Boost-Dauer, ab v5)
  *   W           Einstellungen dauerhaft im Flash speichern -> "$SAVED"
  *
- * Einstellungen: $CFG,<stby_temp>,<stby_s>,<sleep_s>,<boost_temp>,<boost_s>,<min_temp>,<max_temp>
+ * Einstellungen: $CFG,<stby_temp>,<stby_s>,<sleep_s>,<boost_temp>,<boost_s>,<min_temp>,<max_temp>,<boost_ende>
+ *   (boost_ende ab v5; nur im RAM, Standard 25)
  *   Jede gueltige Zeile setzt die 30-s-Ueberwachung zurueck.
  *
  * Status Modul -> ESP alle 200 ms (eine Zeile):
@@ -53,6 +55,10 @@
 
 #define RX_LINE_MAX   32
 #define TX_BUF_SIZE   256                          // Zweierpotenz
+
+// Kalt-Boost frueh beenden: so viele degC vor dem Sollwert auf normale Regelung umschalten.
+// Sonst heizt das Modul die volle Boost-Dauer auf Soll+Boost und schwingt weit ueber (v5).
+static uint16_t boost_ende = 25;
 
 static volatile char     rx_line[RX_LINE_MAX];
 static volatile uint8_t  rx_len;
@@ -163,14 +169,15 @@ static void send_status(void){
 static void send_cfg(void){
   char line[80];
   profile_settings_t *p = getProfileSettings();
-  snprintf(line, sizeof(line), "$CFG,%u,%lu,%lu,%u,%lu,%u,%u\n",
+  snprintf(line, sizeof(line), "$CFG,%u,%lu,%lu,%u,%lu,%u,%u,%u\n",
            p->standbyTemperature,
            (unsigned long)(p->standbyTimeout / 1000),
            (unsigned long)(p->sleepTimeout / 1000),
            p->boostTemperature,
            (unsigned long)(p->boostTimeout / 1000),
            p->MinSetTemperature,
-           p->MaxSetTemperature);
+           p->MaxSetTemperature,
+           boost_ende);
   uart_send(line);
 }
 
@@ -184,6 +191,7 @@ static bool set_cfg(long n, long v){
     case 2: p->sleepTimeout       = (uint32_t)clampl(v, 60, 7200) * 1000UL;          break;
     case 3: p->boostTemperature   = (uint16_t)clampl(v, 0, 100);                     break;
     case 4: p->boostTimeout       = (uint32_t)clampl(v, 10, 600) * 1000UL;           break;
+    case 5: boost_ende            = (uint16_t)clampl(v, 0, 150);                     return true;
     default: return false;
   }
   if(enabled) setCurrentMode(getCurrentMode(), 0);    // Ziel (z.B. Standby-Temperatur) sofort neu berechnen
@@ -269,7 +277,7 @@ void uart_remote_init(void){
   last_rx_ms = HAL_GetTick();
   last_report_ms = HAL_GetTick();
   uart_hw_init();
-  uart_send("$BOOT,T12-UART,4\n");
+  uart_send("$BOOT,T12-UART,5\n");
 }
 
 // Ersetzt boot_screen_onExit(): Einstellungen pruefen, Safe-Mode aus, Regelung freigeben
@@ -314,6 +322,12 @@ void uart_remote_handle(void){
   if(!link_ok && !timeout_done){
     timeout_done = true;
     if(getCurrentMode() >= mode_run) setCurrentMode(mode_standby, MEDIUM_BEEP);
+  }
+
+  // Kalt-Boost kurz vor dem Sollwert beenden -> normale Regelung, kaum Ueberschwingen (v5)
+  if(boost_ende && getCurrentMode() == mode_coldboost){
+    int16_t ist = readLastTipTemperatureCompensated(read_average, mode_Celsius);
+    if(ist + (int16_t)boost_ende >= (int16_t)getUserTemperature()) setCurrentMode(mode_run, 0);
   }
 
   // Aus heisst aus: auch Griffbewegung darf nicht aufwecken

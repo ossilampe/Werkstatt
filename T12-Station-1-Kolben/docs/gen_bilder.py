@@ -4,6 +4,7 @@ Positionen, Farben und Texte entsprechen esphome/t12-loetstation.yaml.
 Aufruf:  python gen_bilder.py 2   (zwei Kolben)   bzw.   python gen_bilder.py 1   (ein Kolben)
 Die SVG-Dateien landen im selben Ordner wie dieses Skript.
 """
+import math
 import os
 import sys
 
@@ -84,6 +85,52 @@ def kachel(s, x, w, name, ein, ist, soll, status, farbe, leistung, gewaehlt, lin
         s.rect(lx, 39 + 222 - hl, 5, hl, lfarbe, 2)
 
 
+def rund(s, x, w, name, ein, ist, soll, soll_t, status, farbe, leistung, gewaehlt, linie=None):
+    """Anzeige "Rund": Maße wie t12::rund_zeichnen"""
+    s.rect(x, 36, w, 228, KACHEL, 10, OR if gewaehlt else KACHEL, 3)
+    x0, y0 = x + w / 2 - 111, 39
+    cx, cy = x0 + 111, y0 + 108
+
+    def pkt(grad, r):
+        a = math.radians(135 + 270 * grad / 450.0)
+        return cx + r * math.cos(a), cy + r * math.sin(a)
+
+    def bogen(von, bis, f):
+        (x1, y1), (x2, y2) = pkt(von, 87), pkt(bis, 87)
+        s.el.append('<path d="M%.1f %.1f A87 87 0 %d 1 %.1f %.1f" fill="none" stroke="%s" stroke-width="10"/>'
+                    % (x1, y1, (bis - von) * 0.6 > 180, x2, y2, f))
+
+    def strich(t, r1, r2, b, f, cap="butt"):
+        (x1, y1), (x2, y2) = pkt(t, r1), pkt(t, r2)
+        s.el.append('<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="%s" stroke-width="%g" stroke-linecap="%s"/>'
+                    % (x1, y1, x2, y2, f, b, cap))
+    s.el.append('<circle cx="%g" cy="%g" r="92" fill="#0E0E0E"/>' % (cx, cy))
+    bogen(0, 450, "#3A3A3A")
+    bogen(400, 450, "#6E1F1C")
+    if ist > 2:
+        bogen(0, ist, farbe)
+    for t in range(0, 451, 25):
+        g = t % 100 == 0
+        strich(t, 72 if g else 75, 79, 3 if g else 1, ROT if t >= 400 else "#D0D0D0" if g else "#7A7A7A")
+    for n in range(5):
+        px, py = pkt(n * 100, 60.5)
+        s.text(px, py + 4, "%d" % (n * 100), 12, "#9A9A9A", "middle")
+    s.rect(cx - 37, cy + 63, 74, 6, "#333333", 3)
+    if leistung:
+        s.rect(cx - 37, cy + 63, 6 + 68 * leistung / 100.0, 6, OR, 3)
+    strich(soll, 80, 96, 4, "#FFFFFF")
+    strich(ist, 54, 80, 4, "#FF4B3A", "round")
+    s.text(x0 + 9, y0 + 17, name, 16, GR)
+    s.text(x0 + 213, y0 + 17, "EIN" if ein else "AUS", 16, GRUEN if ein else GR, "end")
+    s.text(cx, y0 + 120, "%d°" % ist, 40, "#FFFFFF" if ein else GR, "middle", True, mono=True)
+    s.text(cx, y0 + 145, soll_t, 16, "#FFFFFF", "middle")
+    s.text(cx, y0 + 211, status, 16, farbe, "middle")
+    if linie:
+        anteil, lfarbe, links = linie
+        hl = 222 * anteil
+        s.rect(x + 3 if links else x + w - 8, 39 + 222 - hl, 5, hl, lfarbe, 2)
+
+
 def tasten(s, werte):
     for i, t in enumerate(werte):
         s.knopf(8 + i * 118, 272, 110, 42, "%d °C" % t)
@@ -93,6 +140,7 @@ def tasten(s, werte):
 def hauptseite():
     s = Seite("01-hauptseite", "Kachel 1× tippen = wählen, 2× = ein/aus · gelb = Zeit bis Standby")
     s.text(10, 26, "T12 Lötstation", 20, OR)
+    s.text(160, 26, "Ossilampe", 20, "#FFD400")
     s.text(W - 10, 24, "Absaugung 60 %   NT 38 °C", 16, GR, "end")
     if ANZ == 2:
         kachel(s, 8, 228, "A · BC2", True, "331°", "Soll 330 °C", "BEREIT", GRUEN, 18, True, (0.62, GELB, True))
@@ -106,6 +154,7 @@ def hauptseite():
 def hauptseite_standby():
     s = Seite("02-hauptseite-standby", "Standby: Ziel in Klammern · blau = Zeit bis Schlafen · Griff weckt")
     s.text(10, 26, "T12 Lötstation", 20, OR)
+    s.text(160, 26, "Ossilampe", 20, "#FFD400")
     s.text(W - 10, 24, "NT 36 °C", 16, GR, "end")
     if ANZ == 2:
         kachel(s, 8, 228, "A · BC2", True, "186°", "Soll 330 (180) °C", "STANDBY", BLAU, 6, False, (0.4, BLAU, True))
@@ -117,6 +166,20 @@ def hauptseite_standby():
     return s
 
 
+def hauptseite_rund():
+    s = Seite("12-hauptseite-rund", "Anzeige „Rund“: roter Zeiger = Ist · weißer Strich = Soll · Balken = Leistung")
+    s.text(10, 26, "T12 Lötstation", 20, OR)
+    s.text(160, 26, "Ossilampe", 20, "#FFD400")
+    s.text(W - 10, 24, "NT 36 °C", 16, GR, "end")
+    if ANZ == 2:
+        rund(s, 8, 228, "A · BC2", True, 331, 330, "330 °C", "BEREIT", GRUEN, 18, True, (0.62, GELB, True))
+        rund(s, 244, 228, "Kolben B", True, 214, 350, "350 °C", "HEIZT", OR, 100, False, None)
+    else:
+        rund(s, 8, 464, "A · BC2", True, 331, 330, "330 °C", "BEREIT", GRUEN, 18, True, (0.62, GELB, True))
+    tasten(s, (330, 300, 360))
+    return s
+
+
 # ---------------------------------------------------------------- Menü
 def menue():
     s = Seite("03-menue", "Menü: Taste „Menü“ oder Drehgeber lang · nach 20 s zurück")
@@ -124,9 +187,10 @@ def menue():
     s.zurueck()
     kach = [(8, 42, 228, OR, "Kolben & Standby", "Standby 180 °C"),
             (244, 42, 228, HBLAU, "Lüfter & Absaugung", "Absaugung Auto + Hand · 60 %"),
-            (8, 134, 228, GRUEN, "Ton & Sprache", "Lautstärke 70 % · Ansagen an"),
+            (8, 134, 228, GRUEN, "Ton & Sprache", "Ton 40 % · Ansagen an"),
             (244, 134, 228, VIOL, "Festwerte", "280 · 330 · 380 °C · Profile"),
-            (8, 226, 464, GR, "System", "Module · WLAN · Firmware")]
+            (8, 226, 228, "#FFD400", "Display", "Helligkeit 100 %"),
+            (244, 226, 228, GR, "System", "Module · WLAN")]
     for x, y, w, f, t, info in kach:
         s.rect(x, y, w, 86, KACHEL, 10)
         s.rect(x, y, 6, 86, f, 3)
@@ -143,7 +207,7 @@ def kolben_standby():
         s.knopf(252, 2, 76, 32, "B", size=16)
     s.zurueck()
     for i, (n, w) in enumerate([("Standby-Temperatur", "180 °C"), ("Standby nach", "3 min"), ("Schlafen nach", "10 min"),
-                                ("Boost", "+50 °C"), ("Boost-Dauer", "60 s")]):
+                                ("Boost", "+50 °C"), ("Boost endet vor Soll", "25 °C")]):
         s.zeile(42 + i * 50, 44, n, w)
     s.text(12, 310, "im Modul gespeichert", 16, GR)
     return s
@@ -171,9 +235,9 @@ def ton():
     s.text(10, 28, "Ton & Sprache", 20, OR)
     s.knopf(200, 2, 120, 32, "Test", size=16)
     s.zurueck()
-    s.zeile(42, 40, "Lautstärke", "70 %")
+    s.zeile(42, 40, "Lautstärke", "40 %")
     for i, (t, an) in enumerate([("Pieptöne und Klicks", True), ("Sprachausgabe", True), ("Ansage „Kolben bereit“", True),
-                                 ("Ansage Standby / Aus / Schlafen", True), ("Ansage Fehler / keine Spitze", True)]):
+                                 ("Ansage Standby / Schlafen", True), ("Ansage Fehler / keine Spitze", True)]):
         y = 88 + i * 46
         s.rect(8, y, 464, 40, KACHEL, 8)
         s.text(20, y + 27, t, 20)
@@ -198,6 +262,20 @@ def festwerte():
         s.knopf(244, 274, 228, 40, "Spitze B wählen", size=16)
     else:
         s.knopf(8, 274, 464, 40, "Spitze wählen", size=16)
+    return s
+
+
+def display():
+    s = Seite("11-display", "Display: Anzeige, Helligkeit, Dimmen und Pflege gegen Nachbilder")
+    s.text(10, 28, "Display", 20, OR)
+    s.zurueck()
+    s.zeile(44, 40, "Anzeige", "Rund")
+    s.zeile(89, 40, "Helligkeit", "100 %")
+    s.zeile(134, 40, "Dimmen nach", "10 min")
+    s.zeile(179, 40, "Display-Pflege nach", "5 min")
+    s.knopf(8, 224, 464, 40, "Display-Pflege jetzt starten")
+    s.text(14, 288, "Bunte Pixel gegen Schatten im Bild. Nur wenn beide Kolben", 16, GR)
+    s.text(14, 307, "aus und kalt sind. Berühren oder Drehen beendet sie.", 16, GR)
     return s
 
 
@@ -315,7 +393,7 @@ def anschlussplan():
 
 if __name__ == "__main__":
     ziel = os.path.dirname(os.path.abspath(__file__))
-    for f in (hauptseite, hauptseite_standby, menue, kolben_standby, luefter, ton, festwerte, system, profilauswahl, hinweis):
+    for f in (hauptseite, hauptseite_standby, hauptseite_rund, menue, kolben_standby, luefter, ton, festwerte, display, system, profilauswahl, hinweis):
         s = f()
         open(os.path.join(ziel, s.name + ".svg"), "w", encoding="utf-8").write(s.svg())
         print(s.name)

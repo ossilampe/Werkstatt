@@ -25,7 +25,8 @@
 #  Testseite (erste Version): W:\archive\t12-loetstation_2026-11-19_testseite.yaml
 # =====================================================================
 substitutions:
-  fw_version: "2026.12.03d"
+  fw_version: "2026.12.22i"
+  marke: "Ossilampe"          # Schriftzug oben in der Mitte der Hauptseite
   # 2 = zwei Kolben (Kacheln A und B), 1 = ein Kolben (eine breite Kachel, Modul B entfällt)
   anzahl_kolben: "2"
   # Adresse deines Home Assistant (für die Spitzenprofile in /config/www/t12_profile.yaml)
@@ -44,11 +45,15 @@ esphome:
             lv_timer_t *t = lv_indev_get_read_timer(i);
             if (t != nullptr) lv_timer_set_period(t, 10);
           }
+          id(laut) = std::min(100, std::max(50, id(laut)));      // unter 50 hört man nichts
           id(codec).set_volume(id(laut) / 100.0f);
+          id(licht_an).execute();
           t12::anzahl = ${anzahl_kolben};
+          t12::boost_ende = id(boost_ende_g);
           t12::nav_kachel[0] = id(kachel_a); t12::nav_kachel[1] = id(kachel_b);
+          lv_obj_add_event_cb(id(rund_a), t12::rund_zeichnen, LV_EVENT_DRAW_MAIN, (void *) 0);
+          lv_obj_add_event_cb(id(rund_b), t12::rund_zeichnen, LV_EVENT_DRAW_MAIN, (void *) 1);
           id(prof_anzahl) = t12::profile_aus_flash();   // Profile auch ohne WLAN
-          id(profil_cfg_setzen).execute();
           if (t12::anzahl == 1) {
             t12::auswahl = 0;
             lv_obj_add_flag(id(kachel_b), LV_OBJ_FLAG_HIDDEN);
@@ -107,15 +112,18 @@ output:
   - platform: ledc
     pin: GPIO6
     id: backlight_pwm
+    channel: 0                 # Kanal 0/1 teilen sich einen Takt: hier nichts mit 25 kHz dazulegen
     frequency: 2000 Hz
   # Lüfter: 25 kHz PWM auf die AO3400-Gates
   - platform: ledc
     pin: GPIO47
     id: pwm_netzteil
+    channel: 2
     frequency: 25000 Hz
   - platform: ledc
     pin: GPIO48
     id: pwm_absaugung
+    channel: 3
     frequency: 25000 Hz
 
 light:
@@ -161,9 +169,9 @@ touchscreen:
       - lambda: 'id(letzte_bedienung) = millis();'
       - if:
           condition:
-            lambda: 'return id(display_backlight).current_values.get_brightness() < 0.99f;'
+            lambda: 'return id(gedimmt) || !id(display_backlight).remote_values.is_on();'
           then:
-            - light.turn_on: {id: display_backlight, brightness: 100%}
+            - script.execute: licht_an
 
 # ---------------------------------------------------------------------
 #  Ton (ES8311 + Lautsprecher, wie Heizungs-Display)
@@ -216,12 +224,12 @@ media_player:
       - {id: snd_b_fehler, file: t12/sound/b_fehler.wav}
       - {id: snd_a_verbindung, file: t12/sound/a_verbindung.wav}
       - {id: snd_b_verbindung, file: t12/sound/b_verbindung.wav}
-      - {id: snd_a_kuehlt, file: t12/sound/a_kuehlt.wav}
-      - {id: snd_b_kuehlt, file: t12/sound/b_kuehlt.wav}
       - {id: snd_gespeichert, file: t12/sound/gespeichert.wav}
       - {id: snd_klick, file: t12/sound/klick.wav}
       - {id: snd_ton_bereit, file: t12/sound/ton_bereit.wav}
       - {id: snd_ton_fehler, file: t12/sound/ton_fehler.wav}
+      - {id: snd_ton_ein, file: t12/sound/ton_ein.wav}
+      - {id: snd_ton_aus, file: t12/sound/ton_aus.wav}
 
 switch:
   # Verstärker (PA) über den Erweiterungs-Chip
@@ -247,7 +255,13 @@ uart:
       after:
         delimiter: "\n"
       sequence:
-        - lambda: 't12::zeile(0, bytes);'
+        - lambda: |-
+            t12::zeile(0, bytes);
+            if (t12::K[0].aufgewacht) id(senden).execute();     // gleich abstimmen, wer zuerst heizt
+            if (t12::boost_beenden(0)) {          // Kalt-Boost kurz vor dem Sollwert beenden
+              static const uint8_t m2[] = {'M', ' ', '2', '\n'};
+              id(uart_a).write_array(m2, sizeof(m2));
+            }
   - id: uart_b
     tx_pin: GPIO38   # -> Modul B Pad SDA
     rx_pin: GPIO39   # <- Modul B Pad SCL
@@ -259,7 +273,13 @@ uart:
       after:
         delimiter: "\n"
       sequence:
-        - lambda: 't12::zeile(1, bytes);'
+        - lambda: |-
+            t12::zeile(1, bytes);
+            if (t12::K[1].aufgewacht) id(senden).execute();     // gleich abstimmen, wer zuerst heizt
+            if (t12::boost_beenden(1)) {          // Kalt-Boost kurz vor dem Sollwert beenden
+              static const uint8_t m2[] = {'M', ' ', '2', '\n'};
+              id(uart_b).write_array(m2, sizeof(m2));
+            }
 
 # ---------------------------------------------------------------------
 #  Spitzenprofile aus Home Assistant (/config/www/t12_profile.yaml)
@@ -282,6 +302,13 @@ globals:
   # Absaugung: Modus 0 Auto (Kolben in der Hand), 1 immer an, 2 aus, 3 Hand (IR-Sensor), 4 Auto + Hand
   - {id: abs_modus, type: int, restore_value: true, initial_value: '0'}
   - {id: abs_ir_nachlauf, type: int, restore_value: true, initial_value: '30'}
+  # Kalt-Boost endet so viele °C vor dem Sollwert (Display schickt "M 2")
+  - {id: boost_ende_g, type: int, restore_value: true, initial_value: '25'}
+  # Display-Pflege: läuft gerade / wann zuletzt geweckt (die weckende Berührung schaltet keinen Kolben)
+  - {id: pflege_an, type: bool, initial_value: 'false'}
+  - {id: geweckt_ms, type: uint32_t, initial_value: '0'}
+  # zusätzliche Touch-Schwelle über +50 % hinaus (0 = nur +50 %)
+  - {id: touch_extra, type: int, initial_value: '0'}
   - {id: ir_zuletzt, type: uint32_t, initial_value: '0'}
   - {id: abs_drehzahl, type: int, restore_value: true, initial_value: '60'}
   - {id: abs_nachlauf, type: int, restore_value: true, initial_value: '10'}
@@ -300,7 +327,15 @@ globals:
   - {id: nt_start, type: int, restore_value: true, initial_value: '35'}
   - {id: nt_voll, type: int, restore_value: true, initial_value: '50'}
   # Ton
+  # Lautstärke: echter Wert 50..100, Anzeige 0..100 % (unter 50 ist nichts zu hören)
   - {id: laut, type: int, restore_value: true, initial_value: '70'}
+  # Display: Helligkeit %, Dimmen und Pflege nach min (0 = nie)
+  - {id: hell, type: int, restore_value: true, initial_value: '100'}
+  - {id: dimm_min, type: int, restore_value: true, initial_value: '10'}
+  - {id: pflege_min, type: int, restore_value: true, initial_value: '5'}
+  - {id: anzeige, type: int, restore_value: true, initial_value: '0'}     # Hauptseite: 0 = Klassisch, 1 = Rund
+  - {id: gedimmt, type: bool, initial_value: 'false'}
+  - {id: licht_ms, type: uint32_t, initial_value: '0'}
   - {id: ton_an, type: bool, restore_value: true, initial_value: 'true'}
   - {id: sprache_an, type: bool, restore_value: true, initial_value: 'true'}
   - {id: ans_bereit, type: bool, restore_value: true, initial_value: 'true'}
@@ -318,6 +353,8 @@ script:
       - lambda: |-
           auto a = t12::befehl(0, id(soll_a)); id(uart_a).write_array(a.data(), a.size());
           auto b = t12::befehl(1, id(soll_b)); id(uart_b).write_array(b.data(), b.size());
+          for (int i = 0; i < t12::anzahl; i++)
+            if (t12::profil_uebernommen(i)) id(an_modul).execute(i, std::string("W"));
   - id: an_modul
     parameters:
       i: int
@@ -346,6 +383,18 @@ script:
       - delay: 3s
       - lambda: 'global_preferences->sync();'
       - script.execute: {id: sag, n: 15}
+  # ---- Display auf eingestellte Helligkeit / gedimmt ----
+  - id: licht_an
+    then:
+      - lambda: |-
+          id(gedimmt) = false;
+          id(licht_ms) = millis();
+      - light.turn_on: {id: display_backlight, brightness: !lambda 'return id(hell) / 100.0f;', transition_length: 200ms}
+  - id: licht_dimmen
+    then:
+      - lambda: 'id(gedimmt) = true;'
+      - light.turn_on: {id: display_backlight, brightness: !lambda 'return std::min(0.25f, id(hell) / 100.0f);'}
+
   # ---- Hinweisfenster (4 s) ----
   - id: hinweis
     mode: restart
@@ -355,7 +404,7 @@ script:
       - lambda: |-
           t12::setze_text(id(hin_text), text.c_str());
           t12::sichtbar(id(hin_box), true);
-      - light.turn_on: {id: display_backlight, brightness: 100%}
+      - script.execute: licht_an
       - delay: 4s
       - lambda: 't12::sichtbar(id(hin_box), false);'
 
@@ -371,7 +420,6 @@ script:
               - lambda: |-
                   if (response->status_code == 200) id(prof_anzahl) = t12::profile_laden(body);
                   else ESP_LOGW("t12", "Profile: HTTP %d", response->status_code);
-                  id(profil_cfg_setzen).execute();
           on_error:
             then:
               - logger.log: "Profile: Home Assistant nicht erreichbar"
@@ -390,7 +438,7 @@ script:
           if (t12::profil(cur)) lv_roller_set_selected(id(pop_rol)->obj, cur, LV_ANIM_OFF);
           t12::sichtbar(id(pop_layer), true);
           id(letzte_bedienung) = millis();
-      - light.turn_on: {id: display_backlight, brightness: 100%}
+      - script.execute: licht_an
   - id: popup_ok
     then:
       - lambda: |-
@@ -402,19 +450,13 @@ script:
             if (i == 0) { id(prof_a) = idx; id(soll_a) = p->t[0]; }
             else        { id(prof_b) = idx; id(soll_b) = p->t[0]; }
             t12::auswahl = i;
+            t12::profil_cfg(i, p);              // Standby-Werte einmal übernehmen (senden speichert sie im Modul)
             global_preferences->sync();
           }
           t12::popup = -1;
           t12::sichtbar(id(pop_layer), false);
-      - script.execute: profil_cfg_setzen
       - script.execute: senden
       - script.execute: anzeigen
-  # Standby °C / Standby-Zeit / Schlafzeit aus den gewählten Profilen (befehl() schickt sie ans Modul, nur RAM)
-  - id: profil_cfg_setzen
-    then:
-      - lambda: |-
-          for (int i = 0; i < 2; i++)
-            t12::profil_cfg(i, id(profile_an) ? t12::profil(i == 0 ? id(prof_a) : id(prof_b)) : nullptr);
   - id: popup_zu
     then:
       - lambda: |-
@@ -436,6 +478,7 @@ script:
     then:
       - lambda: |-
           t12::Kolben &k = t12::K[i];
+          if (id(pflege_an) || (id(geweckt_ms) != 0 && millis() - id(geweckt_ms) < 1500)) return;   // hat nur das Display geweckt
           if (t12::auswahl != i) { t12::auswahl = i; return; }   // erstes Antippen: nur auswählen
           if (!k.w_ein) {
             char b[64];
@@ -454,12 +497,13 @@ script:
             }
           }
           k.w_ein = !k.w_ein;
+          id(sag).execute(k.w_ein ? 23 : 24);          // Ein-/Ausschaltton, keine Ansage
       - script.execute: senden
       - script.execute: anzeigen
 
   # ---- Ton ----
   # n: 0 Start, 1/2 bereit A/B, 3/4 Standby, 5/6 schläft, 7/8 keine Spitze, 9/10 Fehler, 11/12 Verbindung,
-  #    13/14 kühlt ab, 15 Temperatur gespeichert, 20 Klick, 21 Ton bereit, 22 Ton Fehler
+  #    15 Temperatur gespeichert, 20 Klick, 21 Ton bereit, 22 Ton Fehler, 23 Ton ein, 24 Ton aus
   - id: sag
     mode: queued
     max_runs: 6
@@ -478,27 +522,66 @@ script:
             case 7: f = snd_a_spitze; break;     case 8: f = snd_b_spitze; break;
             case 9: f = snd_a_fehler; break;     case 10: f = snd_b_fehler; break;
             case 11: f = snd_a_verbindung; break; case 12: f = snd_b_verbindung; break;
-            case 13: f = snd_a_kuehlt; break;     case 14: f = snd_b_kuehlt; break;
             case 15: f = snd_gespeichert; break;
             case 20: f = snd_klick; break;
             case 21: f = snd_ton_bereit; break;
             case 22: f = snd_ton_fehler; break;
+            case 23: f = snd_ton_ein; break;      case 24: f = snd_ton_aus; break;
           }
           if (f != nullptr) id(ansage).play_file(f, true, true);
-  # Ansage mit 1 s Verzögerung (z. B. "kühlt ab" nach dem Ausschalten)
-  - id: sag_spaet
-    mode: parallel
-    parameters:
-      n: int
-    then:
-      - delay: 1s
-      - script.execute: {id: sag, n: !lambda 'return n;'}
   - id: klick
     then:
       - lambda: |-
           if (!id(ton_an)) return;
           if (id(ansage).state == media_player::MEDIA_PLAYER_STATE_ANNOUNCING) return;   // Ansage nicht abwürgen
           id(ansage).play_file(snd_klick, true, false);
+
+  # ---- Touch-Schwelle (FT6336, Reg 0x80) anheben: Störungen beim Heizen lösen keine Geister-Touches aus ----
+  - id: touch_schwelle
+    then:
+      - lambda: |-
+          static i2c::I2CDevice ft;
+          static bool init = false;
+          static uint8_t basis = 0;
+          if (!init) { ft.set_i2c_bus(id(i2c_bus)); ft.set_i2c_address(0x38); init = true; }
+          uint8_t ist = 0;
+          if (ft.read_register(0x80, &ist, 1) != i2c::ERROR_OK) { ESP_LOGW("touch", "Schwelle nicht lesbar"); return; }
+          if (basis == 0) basis = ist ? ist : 40;                 // Werkswert beim ersten Lesen merken
+          uint8_t soll = (uint8_t) std::min(255, basis + basis / 2 + id(touch_extra));
+          if (ist != soll) {
+            ft.write_register(0x80, &soll, 1);
+            ESP_LOGI("touch", "Schwelle %u -> %u (Werk %u)", ist, soll, basis);
+          }
+
+  # ---- Display-Pflege: bunte Zufallspixel bauen Nachbilder (Schatten der Hauptseite) ab ----
+  # von selbst nach pflege_min Minuten ohne Bedienung, wenn beide Kolben aus und kalt sind; Taste auf der Seite Display.
+  # Ende bei Berührung, Drehgeber oder wenn ein Kolben eingeschaltet wird.
+  - id: pflege_start
+    then:
+      - lambda: |-
+          bool frei = true;
+          for (int i = 0; i < t12::anzahl; i++)
+            if (t12::K[i].w_ein || (t12::online(i) && !t12::K[i].fehler && t12::K[i].ist > t12::HEISS)) frei = false;
+          if (!frei) {
+            if (millis() - id(letzte_bedienung) < 2000) id(hinweis).execute(std::string("Erst beide Kolben ausschalten\nund abkühlen lassen"));
+            return;
+          }
+          id(letzte_bedienung) = millis() - 400000;      // gilt als lange unbenutzt, nur neue Bedienung beendet die Pflege
+          id(pflege_an) = true;
+      - if:
+          condition:
+            lambda: 'return id(pflege_an);'
+          then:
+            - light.turn_on: {id: display_backlight, brightness: !lambda 'return std::min(0.30f, id(hell) / 100.0f);'}
+            - lvgl.pause:
+                show_snow: true
+  - id: pflege_ende
+    then:
+      - lambda: |-
+          id(pflege_an) = false;
+          id(geweckt_ms) = millis();
+      - lvgl.resume:
+      - script.execute: licht_an
 
   # Ansagen bei Zustandswechsel
   - id: ansagen
@@ -509,11 +592,16 @@ script:
             int c = t12::code(i);
             int alt = k.code_alt;
             k.code_alt = c;
+            // "bereit" nur einmal je Aufheizen: neu erst nach Aus/Schlaf/Standby/Boost/Fehler oder neuer Zieltemperatur
+            if (c != 4 && c != 5 && c != 9) k.bereit_gesagt = false;
             if (alt < 0 || c == alt) continue;
-            if (c == 5 && id(ans_bereit)) { id(sag).execute(21); id(sag).execute(1 + i); }
-            // Standby oder Ausschalten eines heißen Kolbens: "kühlt ab"
-            else if (c == 3 && id(ans_standby)) id(sag).execute(13 + i);
-            else if (c == 1 && (alt == 3 || alt == 4 || alt == 5 || alt == 6 || alt == 9) && k.ist > t12::HEISS && id(ans_standby)) id(sag_spaet).execute(13 + i);
+            if (c == 5) {
+              if (k.bereit_gesagt && k.bereit_ziel == k.ziel) continue;      // nur um den Sollwert gependelt
+              k.bereit_gesagt = true;
+              k.bereit_ziel = k.ziel;
+              if (id(ans_bereit)) { id(sag).execute(21); id(sag).execute(1 + i); }
+            }
+            else if (c == 3 && id(ans_standby)) id(sag).execute(3 + i);      // "Standby"
             else if (c == 2 && k.w_ein && id(ans_standby)) id(sag).execute(5 + i);
             else if (c == 7 && id(ans_fehler) && k.w_ein) id(sag).execute(7 + i);
             else if (c == 8 && id(ans_fehler)) { id(sag).execute(22); id(sag).execute(9 + i); }
@@ -568,7 +656,7 @@ script:
           int i = t12::cfg_kolben;
           t12::Kolben &k = t12::K[i];
           if (!k.cfg_ok) return;
-          static const int schritt[5] = {10, 30, 60, 10, 10};
+          static const int schritt[5] = {10, 30, 60, 5, 10};      // Boost-Temperatur in 5-°C-Schritten
           int w = k.cfg[n] + richtung * schritt[n];
           if (n == 1 && w < 0) w = 0;
           if (n == 2 && w < 60) w = 60;
@@ -599,6 +687,19 @@ script:
           lv_obj_t *zeit[2]   = {id(zeit_a), id(zeit_b)};
           int sw[2] = {id(soll_a), id(soll_b)};
           char b[48];
+          // Anzeige umschalten: Klassisch (Ziffern + Balken) oder Rund (Instrument)
+          bool rund = id(anzeige) == 1;
+          lv_obj_t *rd[2]     = {id(rund_a), id(rund_b)};
+          lv_obj_t *r_ist[2]  = {id(r_ist_a), id(r_ist_b)};
+          lv_obj_t *r_soll[2] = {id(r_soll_a), id(r_soll_b)};
+          lv_obj_t *r_stat[2] = {id(r_stat_a), id(r_stat_b)};
+          lv_obj_t *r_ein[2]  = {id(r_ein_a), id(r_ein_b)};
+          lv_obj_t *r_name[2] = {id(r_name_a), id(r_name_b)};
+          lv_obj_t *name[2]   = {id(t_name_a), id(t_name_b)};
+          for (int i = 0; i < 2; i++) {
+            for (lv_obj_t *o : {name[i], ein[i], ist[i], soll[i], stat[i], bar[i]}) t12::sichtbar(o, !rund);
+            t12::sichtbar(rd[i], rund);
+          }
           for (int i = 0; i < t12::anzahl; i++) {
             const t12::Kolben &k = t12::K[i];
             bool on = t12::online(i);
@@ -615,6 +716,19 @@ script:
             lv_bar_set_value(bar[i], on ? k.pwr : 0, LV_ANIM_OFF);
             t12::setze_text(ein[i], k.w_ein ? "EIN" : "AUS");
             t12::setze_farbe(ein[i], k.w_ein ? 0x3CC85A : 0x8C8C8C);
+            if (rund) {
+              bool gut = on && !(k.fehler & 1);
+              t12::setze_text(r_ist[i], lv_label_get_text(ist[i]));
+              t12::setze_farbe(r_ist[i], k.w_ein && on ? 0xFFFFFF : 0x8C8C8C);
+              bool anders = on && k.ein && k.ziel != sw[i] && (k.modus == 1 || k.modus >= 3);
+              if (anders) snprintf(b, sizeof(b), "%d (%d)", sw[i], k.ziel); else snprintf(b, sizeof(b), "%d °C", sw[i]);
+              t12::setze_text(r_soll[i], b);
+              t12::setze_text(r_stat[i], txt);
+              t12::setze_farbe(r_stat[i], farbe);
+              t12::setze_text(r_ein[i], k.w_ein ? "EIN" : "AUS");
+              t12::setze_farbe(r_ein[i], k.w_ein ? 0x3CC85A : 0x8C8C8C);
+              t12::rund_setzen(i, rd[i], gut, gut ? k.ist : 0, sw[i], on ? k.pwr : 0, farbe);
+            }
             float anteil; uint32_t zfarbe;
             if (t12::restzeit(i, anteil, zfarbe)) {
               int h = std::max(2, (int) (anteil * 222.0f));
@@ -641,6 +755,7 @@ script:
               const t12::Profil *p = id(profile_an) ? t12::profil(pr[i]) : nullptr;
               if (p) snprintf(b, sizeof(b), "%c · %s", 'A' + i, p->name.c_str()); else snprintf(b, sizeof(b), "Kolben %c", 'A' + i);
               t12::setze_text(nm[i], b);
+              t12::setze_text(r_name[i], b);
             } }
           // Festwert-Tasten: Profil des gewählten Kolbens oder eigene Festwerte
           { lv_obj_t *l[3] = {id(fw_l1), id(fw_l2), id(fw_l3)};
@@ -664,8 +779,9 @@ script:
           static const char *am[] = {"Auto", "immer an", "aus", "Hand (IR)", "Auto + Hand"};
           snprintf(b, sizeof(b), "Absaugung %s · %d %%", am[id(abs_modus) % 5], id(abs_drehzahl));
           t12::setze_text(id(m_info_luefter), b);
-          snprintf(b, sizeof(b), "Lautstärke %d %% · %s", id(laut), id(sprache_an) ? "Ansagen an" : "Ansagen aus");
+          snprintf(b, sizeof(b), "Ton %d %% · %s", (id(laut) - 50) * 2, id(sprache_an) ? "Ansagen an" : "Ansagen aus");
           t12::setze_text(id(m_info_ton), b);
+          snprintf(b, sizeof(b), "Helligkeit %d %%", id(hell)); t12::setze_text(id(m_info_disp), b);
 
           // Seite Kolben & Standby
           if (lv_scr_act() == id(seite_kolben)->obj) {
@@ -682,7 +798,8 @@ script:
               t12::setze_text(v[1], b);
               snprintf(b, sizeof(b), "%d min", k.cfg[2] / 60); t12::setze_text(v[2], b);
               snprintf(b, sizeof(b), "+%d °C", k.cfg[3]); t12::setze_text(v[3], b);
-              snprintf(b, sizeof(b), "%d s", k.cfg[4]); t12::setze_text(v[4], b);
+              if (t12::boost_ende > 0) snprintf(b, sizeof(b), "%d °C", t12::boost_ende); else strcpy(b, "aus");
+              t12::setze_text(v[4], b);
               t12::setze_text(id(t_kolben_hinweis), k.cfg_geaendert ? "wird beim Verlassen gespeichert"
                                 : (t12::cfg_vom_profil(t12::cfg_kolben, 0) || t12::cfg_vom_profil(t12::cfg_kolben, 1) || t12::cfg_vom_profil(t12::cfg_kolben, 2))
                                   ? "Standby-Werte aus dem Spitzenprofil" : "im Modul gespeichert");
@@ -707,7 +824,17 @@ script:
 
           // Seite Ton & Sprache
           if (lv_scr_act() == id(seite_ton)->obj) {
-            snprintf(b, sizeof(b), "%d %%", id(laut)); t12::setze_text(id(s_laut), b);
+            if (id(laut) <= 50) snprintf(b, sizeof(b), "leise"); else snprintf(b, sizeof(b), "%d %%", (id(laut) - 50) * 2);
+            t12::setze_text(id(s_laut), b);
+          }
+          // Seite Display
+          if (lv_scr_act() == id(seite_display)->obj) {
+            snprintf(b, sizeof(b), "%d %%", id(hell)); t12::setze_text(id(s_hell), b);
+            if (id(dimm_min) == 0) snprintf(b, sizeof(b), "nie"); else snprintf(b, sizeof(b), "%d min", id(dimm_min));
+            t12::setze_text(id(s_dimm), b);
+            if (id(pflege_min) == 0) snprintf(b, sizeof(b), "nie"); else snprintf(b, sizeof(b), "%d min", id(pflege_min));
+            t12::setze_text(id(s_pflege), b);
+            t12::setze_text(id(s_anzeige), id(anzeige) == 1 ? "Rund" : "Klassisch");
           }
 
 interval:
@@ -722,23 +849,59 @@ interval:
       - lambda: |-
           if (lv_scr_act() != id(seite_system)->obj) return;
           std::string s;
-          char b[96];
+          char b[160];
           for (int i = 0; i < t12::anzahl; i++) {
             const t12::Kolben &k = t12::K[i];
             if (t12::online(i))
-              snprintf(b, sizeof(b), "Modul %c: verbunden, %.1f V, Griff %d °C\n   Fehler %d, bewegt vor %d s\n",
-                       'A' + i, k.vin / 10.0f, k.ntc / 10, k.fehler, k.griff);
+              snprintf(b, sizeof(b), "Modul %c: %.1f V (min %.1f), Griff %d °C\n   Fehler %d, bewegt vor %d s\n",
+                       'A' + i, k.vin / 10.0f, k.vin_min / 10.0f, k.ntc / 10, k.fehler, k.griff);
             else
               snprintf(b, sizeof(b), "Modul %c: keine Verbindung\n", 'A' + i);
             s += b;
           }
-          snprintf(b, sizeof(b), "\nFirmware ${fw_version}\nWLAN %s", id(wlan_ip).state.c_str());
+          snprintf(b, sizeof(b), "\nFirmware ${fw_version}\nWLAN %s\nStart: %s", id(wlan_ip).state.c_str(), t12::startgrund());
           s += b;
           t12::setze_text(id(t_system), s.c_str());
+  - interval: 30s
+    startup_delay: 3s
+    then:
+      - script.execute: touch_schwelle
+  - interval: 300ms
+    then:
+      - if:
+          condition:
+            lambda: 'return id(pflege_an) && (millis() - id(letzte_bedienung) < 5000 || t12::K[0].w_ein || t12::K[1].w_ein);'
+          then:
+            - script.execute: pflege_ende
+      # Dimmen nach der eingestellten Zeit, hell bei jeder Bedienung (auch Drehgeber)
+      - if:
+          condition:
+            lambda: 'return id(gedimmt) && !id(pflege_an) && millis() - id(letzte_bedienung) < 2000;'
+          then:
+            - script.execute: licht_an
+      - if:
+          condition:
+            lambda: |-
+              uint32_t t = id(dimm_min) * 60000UL;
+              return t > 0 && !id(gedimmt) && !id(pflege_an) && millis() - id(letzte_bedienung) > t && millis() - id(licht_ms) > t;
+          then:
+            - script.execute: licht_dimmen
+      - if:
+          condition:
+            lambda: 'return id(pflege_min) > 0 && !id(pflege_an) && millis() - id(letzte_bedienung) > id(pflege_min) * 60000UL;'
+          then:
+            - script.execute: pflege_start
   - interval: 1s
     then:
       - script.execute: luefter
       - lambda: 'if (t12::nav_obj != nullptr && millis() - id(letzte_bedienung) > 20000) t12::nav_reset();'
+      # Verlauf ins Log, solange ein Kolben an ist (zeigt nach einem Stromausfall die letzten Sekunden)
+      - lambda: |-
+          if (!t12::K[0].w_ein && !t12::K[1].w_ein) return;
+          const t12::Kolben &a = t12::K[0], &c = t12::K[1];
+          ESP_LOGI("heizen", "A %d/%d C %d%% Modus %d %.1fV%s | B %d/%d C %d%% Modus %d %.1fV%s",
+                   a.ist, a.ziel, a.pwr, a.modus, a.vin / 10.0f, a.wartet ? " wartet" : "",
+                   c.ist, c.ziel, c.pwr, c.modus, c.vin / 10.0f, c.wartet ? " wartet" : "");
       # Spitzenwechsel erkannt -> Profilauswahl
       - lambda: |-
           int w = t12::spitzen_wechsel();
@@ -917,6 +1080,17 @@ font:
     size: 24
     glyphsets: [GF_Latin_Kernel]
     glyphs: ["°", "Ä", "Ö", "Ü", "ä", "ö", "ü", "ß", "–", "·", "−", "„", "“"]
+  - file: "gfonts://Roboto"
+    id: f12
+    size: 12
+    glyphs: "0123456789"
+  - file:
+      type: gfonts
+      family: Roboto Mono
+      weight: 500
+    id: d40
+    size: 40
+    glyphs: "0123456789-°"
   - file:
       type: gfonts
       family: Roboto Mono
@@ -936,10 +1110,6 @@ lvgl:
   rotation: 90
   buffer_size: 25%
   default_font: f20
-  on_idle:
-    timeout: 600s
-    then:
-      - light.turn_on: {id: display_backlight, brightness: 25%}
   theme:
     label:
       text_color: 0xFFFFFF
@@ -1049,6 +1219,7 @@ lvgl:
       scrollable: false
       widgets:
         - label: {x: 10, y: 6, text: "T12 Lötstation", text_color: 0xFF8C00}
+        - label: {x: 160, y: 6, text: "${marke}", text_color: 0xFFD400}
         - label: {id: t_kopf, align: TOP_RIGHT, x: -10, y: 9, text: "", text_font: f16, text_color: 0x8C8C8C}
 
         # ---- Kolben A ----
@@ -1084,6 +1255,27 @@ lvgl:
                   bg_color: 0x333333
                   indicator:
                     bg_color: 0xFF8C00
+              # Anzeige "Rund": Zifferblatt zeichnet t12::rund_zeichnen (t12.h)
+              - obj:
+                  id: rund_a
+                  align: TOP_MID
+                  y: 0
+                  width: 222
+                  height: 222
+                  radius: 0
+                  border_width: 0
+                  pad_all: 0
+                  bg_opa: TRANSP
+                  clickable: false
+                  scrollable: false
+                  hidden: true
+                  text_font: f12
+                  widgets:
+                    - label: {id: r_name_a, x: 9, y: 2, text: "Kolben A", text_font: f16, text_color: 0x8C8C8C}
+                    - label: {id: r_ein_a, align: TOP_RIGHT, x: -9, y: 2, text: "AUS", text_font: f16, text_color: 0x8C8C8C}
+                    - label: {id: r_ist_a, align: CENTER, y: -5, text: "---", text_font: d40}
+                    - label: {id: r_soll_a, align: CENTER, y: 28, text: "--- °C", text_font: f16}
+                    - label: {id: r_stat_a, align: TOP_MID, y: 196, text: "", text_font: f16, text_color: 0x8C8C8C}
 
         # ---- Kolben B ----
         - obj:
@@ -1118,6 +1310,27 @@ lvgl:
                   bg_color: 0x333333
                   indicator:
                     bg_color: 0xFF8C00
+              # Anzeige "Rund": Zifferblatt zeichnet t12::rund_zeichnen (t12.h)
+              - obj:
+                  id: rund_b
+                  align: TOP_MID
+                  y: 0
+                  width: 222
+                  height: 222
+                  radius: 0
+                  border_width: 0
+                  pad_all: 0
+                  bg_opa: TRANSP
+                  clickable: false
+                  scrollable: false
+                  hidden: true
+                  text_font: f12
+                  widgets:
+                    - label: {id: r_name_b, x: 9, y: 2, text: "Kolben B", text_font: f16, text_color: 0x8C8C8C}
+                    - label: {id: r_ein_b, align: TOP_RIGHT, x: -9, y: 2, text: "AUS", text_font: f16, text_color: 0x8C8C8C}
+                    - label: {id: r_ist_b, align: CENTER, y: -5, text: "---", text_font: d40}
+                    - label: {id: r_soll_b, align: CENTER, y: 28, text: "--- °C", text_font: f16}
+                    - label: {id: r_stat_b, align: TOP_MID, y: 196, text: "", text_font: f16, text_color: 0x8C8C8C}
 
         # ---- Festwerte (für den gewählten Kolben) + Menü ----
         - button:
@@ -1180,6 +1393,7 @@ lvgl:
               - label: {align: CENTER, text: "< Zurück", text_font: f16}
         - obj:
             styles: st_kachel
+            scrollable: false
             x: 8
             y: 42
             width: 228
@@ -1193,6 +1407,7 @@ lvgl:
               - label: {id: m_info_kolben, x: 20, y: 50, text: "", text_font: f16, text_color: 0x8C8C8C}
         - obj:
             styles: st_kachel
+            scrollable: false
             x: 244
             y: 42
             width: 228
@@ -1205,6 +1420,7 @@ lvgl:
               - label: {id: m_info_luefter, x: 20, y: 50, text: "", text_font: f16, text_color: 0x8C8C8C}
         - obj:
             styles: st_kachel
+            scrollable: false
             x: 8
             y: 134
             width: 228
@@ -1217,6 +1433,7 @@ lvgl:
               - label: {id: m_info_ton, x: 20, y: 50, text: "", text_font: f16, text_color: 0x8C8C8C}
         - obj:
             styles: st_kachel
+            scrollable: false
             x: 244
             y: 134
             width: 228
@@ -1229,16 +1446,30 @@ lvgl:
               - label: {id: m_info_fw, x: 20, y: 50, text: "", text_font: f16, text_color: 0x8C8C8C}
         - obj:
             styles: st_kachel
+            scrollable: false
             x: 8
             y: 226
-            width: 464
+            width: 228
+            height: 86
+            on_click:
+              - lvgl.page.show: seite_display
+            widgets:
+              - obj: {x: 0, y: 0, width: 6, height: 86, bg_color: 0xFFD400, radius: 3, border_width: 0, clickable: false}
+              - label: {x: 20, y: 12, text: "Display", text_font: f20}
+              - label: {id: m_info_disp, x: 20, y: 50, text: "", text_font: f16, text_color: 0x8C8C8C}
+        - obj:
+            styles: st_kachel
+            scrollable: false
+            x: 244
+            y: 226
+            width: 228
             height: 86
             on_click:
               - lvgl.page.show: seite_system
             widgets:
               - obj: {x: 0, y: 0, width: 6, height: 86, bg_color: 0x8C8C8C, radius: 3, border_width: 0, clickable: false}
               - label: {x: 20, y: 12, text: "System", text_font: f20}
-              - label: {x: 20, y: 50, text: "Module · WLAN · Firmware", text_font: f16, text_color: 0x8C8C8C}
+              - label: {x: 20, y: 50, text: "Module · WLAN", text_font: f16, text_color: 0x8C8C8C}
 
     # ================= Kolben & Standby (Werte im Modul) =================
     - id: seite_kolben
@@ -1291,6 +1522,7 @@ lvgl:
         # Zeilen: Name, Wert, − / +
         - obj:
             styles: st_zeile
+            scrollable: false
             x: 8
             y: 42
             width: 464
@@ -1302,6 +1534,7 @@ lvgl:
               - button: {styles: st_knopf, align: RIGHT_MID, x: -6, width: 44, height: 34, on_click: [{script.execute: {id: cfg_aendern, n: 0, richtung: 1}}], widgets: [{label: {align: CENTER, text: "+"}}]}
         - obj:
             styles: st_zeile
+            scrollable: false
             x: 8
             y: 92
             width: 464
@@ -1313,6 +1546,7 @@ lvgl:
               - button: {styles: st_knopf, align: RIGHT_MID, x: -6, width: 44, height: 34, on_click: [{script.execute: {id: cfg_aendern, n: 1, richtung: 1}}], widgets: [{label: {align: CENTER, text: "+"}}]}
         - obj:
             styles: st_zeile
+            scrollable: false
             x: 8
             y: 142
             width: 464
@@ -1324,6 +1558,7 @@ lvgl:
               - button: {styles: st_knopf, align: RIGHT_MID, x: -6, width: 44, height: 34, on_click: [{script.execute: {id: cfg_aendern, n: 2, richtung: 1}}], widgets: [{label: {align: CENTER, text: "+"}}]}
         - obj:
             styles: st_zeile
+            scrollable: false
             x: 8
             y: 192
             width: 464
@@ -1335,15 +1570,16 @@ lvgl:
               - button: {styles: st_knopf, align: RIGHT_MID, x: -6, width: 44, height: 34, on_click: [{script.execute: {id: cfg_aendern, n: 3, richtung: 1}}], widgets: [{label: {align: CENTER, text: "+"}}]}
         - obj:
             styles: st_zeile
+            scrollable: false
             x: 8
             y: 242
             width: 464
             height: 44
             widgets:
-              - label: {align: LEFT_MID, x: 12, text: "Boost-Dauer"}
+              - label: {align: LEFT_MID, x: 12, text: "Boost endet vor Soll"}
               - label: {id: v_4, align: RIGHT_MID, x: -110, text: "--"}
-              - button: {styles: st_knopf, align: RIGHT_MID, x: -56, width: 44, height: 34, on_click: [{script.execute: {id: cfg_aendern, n: 4, richtung: -1}}], widgets: [{label: {align: CENTER, text: "−"}}]}
-              - button: {styles: st_knopf, align: RIGHT_MID, x: -6, width: 44, height: 34, on_click: [{script.execute: {id: cfg_aendern, n: 4, richtung: 1}}], widgets: [{label: {align: CENTER, text: "+"}}]}
+              - button: {styles: st_knopf, align: RIGHT_MID, x: -56, width: 44, height: 34, on_click: [{lambda: 'id(boost_ende_g) = std::max(0, id(boost_ende_g) - 5); t12::boost_ende = id(boost_ende_g);'}], widgets: [{label: {align: CENTER, text: "−"}}]}
+              - button: {styles: st_knopf, align: RIGHT_MID, x: -6, width: 44, height: 34, on_click: [{lambda: 'id(boost_ende_g) = std::min(100, id(boost_ende_g) + 5); t12::boost_ende = id(boost_ende_g);'}], widgets: [{label: {align: CENTER, text: "+"}}]}
         - label: {id: t_kolben_hinweis, x: 12, y: 294, text: "", text_font: f16, text_color: 0x8C8C8C}
 
     # ================= Festwerte + Spitzenprofile =================
@@ -1365,6 +1601,7 @@ lvgl:
               - label: {align: CENTER, text: "< Zurück", text_font: f16}
         - obj:
             styles: st_zeile
+            scrollable: false
             x: 8
             y: 40
             width: 464
@@ -1376,6 +1613,7 @@ lvgl:
               - button: {styles: st_knopf, align: RIGHT_MID, x: -6, width: 48, height: 36, on_click: [{lambda: 'id(fw_1) = std::min(450, id(fw_1) + 5);'}], widgets: [{label: {align: CENTER, text: "+"}}]}
         - obj:
             styles: st_zeile
+            scrollable: false
             x: 8
             y: 88
             width: 464
@@ -1387,6 +1625,7 @@ lvgl:
               - button: {styles: st_knopf, align: RIGHT_MID, x: -6, width: 48, height: 36, on_click: [{lambda: 'id(fw_2) = std::min(450, id(fw_2) + 5);'}], widgets: [{label: {align: CENTER, text: "+"}}]}
         - obj:
             styles: st_zeile
+            scrollable: false
             x: 8
             y: 136
             width: 464
@@ -1398,15 +1637,17 @@ lvgl:
               - button: {styles: st_knopf, align: RIGHT_MID, x: -6, width: 48, height: 36, on_click: [{lambda: 'id(fw_3) = std::min(450, id(fw_3) + 5);'}], widgets: [{label: {align: CENTER, text: "+"}}]}
         - obj:
             styles: st_zeile
+            scrollable: false
             x: 8
             y: 184
             width: 464
             height: 40
             widgets:
               - label: {align: LEFT_MID, x: 12, text: "Spitzenprofile aus HA"}
-              - switch: {id: sw_prof, align: RIGHT_MID, x: -10, width: 56, height: 28, indicator: {checked: {bg_color: 0xFF8C00}}, on_change: [{lambda: 'id(profile_an) = x;'}, {script.execute: profil_cfg_setzen}]}
+              - switch: {id: sw_prof, align: RIGHT_MID, x: -10, width: 56, height: 28, indicator: {checked: {bg_color: 0xFF8C00}}, on_change: [{lambda: 'id(profile_an) = x;'}]}
         - obj:
             styles: st_zeile
+            scrollable: false
             x: 8
             y: 228
             width: 464
@@ -1465,6 +1706,7 @@ lvgl:
               - label: {align: CENTER, text: "< Zurück", text_font: f16}
         - obj:
             styles: st_zeile
+            scrollable: false
             x: 8
             y: 42
             width: 464
@@ -1486,6 +1728,7 @@ lvgl:
                     - label: {id: l_modus_t, align: CENTER, text: "Auto", text_color: 0x4FC3F7}
         - obj:
             styles: st_zeile
+            scrollable: false
             x: 8
             y: 80
             width: 464
@@ -1497,6 +1740,7 @@ lvgl:
               - button: {styles: st_knopf, align: RIGHT_MID, x: -6, width: 44, height: 32, on_click: [{lambda: 'id(abs_drehzahl) = std::min(100, id(abs_drehzahl) + 10);'}], widgets: [{label: {align: CENTER, text: "+"}}]}
         - obj:
             styles: st_zeile
+            scrollable: false
             x: 8
             y: 118
             width: 464
@@ -1508,6 +1752,7 @@ lvgl:
               - button: {styles: st_knopf, align: RIGHT_MID, x: -6, width: 44, height: 32, on_click: [{lambda: 'id(abs_nachlauf) = std::min(120, id(abs_nachlauf) + 5);'}], widgets: [{label: {align: CENTER, text: "+"}}]}
         - obj:
             styles: st_zeile
+            scrollable: false
             x: 8
             y: 156
             width: 464
@@ -1520,6 +1765,7 @@ lvgl:
         - label: {id: l_abs_ist, x: 14, y: 196, text: "", text_font: f16, text_color: 0x8C8C8C}
         - obj:
             styles: st_zeile
+            scrollable: false
             x: 8
             y: 216
             width: 464
@@ -1531,6 +1777,7 @@ lvgl:
               - button: {styles: st_knopf, align: RIGHT_MID, x: -6, width: 44, height: 32, on_click: [{lambda: 'id(nt_start) = std::min(id(nt_voll) - 1, id(nt_start) + 1);'}], widgets: [{label: {align: CENTER, text: "+"}}]}
         - obj:
             styles: st_zeile
+            scrollable: false
             x: 8
             y: 254
             width: 464
@@ -1577,6 +1824,7 @@ lvgl:
               - label: {align: CENTER, text: "< Zurück", text_font: f16}
         - obj:
             styles: st_zeile
+            scrollable: false
             x: 8
             y: 42
             width: 464
@@ -1584,10 +1832,11 @@ lvgl:
             widgets:
               - label: {align: LEFT_MID, x: 12, text: "Lautstärke"}
               - label: {id: s_laut, align: RIGHT_MID, x: -110, text: "--"}
-              - button: {styles: st_knopf, align: RIGHT_MID, x: -56, width: 44, height: 32, on_click: [{lambda: 'id(laut) = std::max(10, id(laut) - 10); id(codec).set_volume(id(laut) / 100.0f);'}], widgets: [{label: {align: CENTER, text: "−"}}]}
-              - button: {styles: st_knopf, align: RIGHT_MID, x: -6, width: 44, height: 32, on_click: [{lambda: 'id(laut) = std::min(100, id(laut) + 10); id(codec).set_volume(id(laut) / 100.0f);'}], widgets: [{label: {align: CENTER, text: "+"}}]}
+              - button: {styles: st_knopf, align: RIGHT_MID, x: -56, width: 44, height: 32, on_click: [{lambda: 'id(laut) = std::max(50, id(laut) - 5); id(codec).set_volume(id(laut) / 100.0f);'}], widgets: [{label: {align: CENTER, text: "−"}}]}
+              - button: {styles: st_knopf, align: RIGHT_MID, x: -6, width: 44, height: 32, on_click: [{lambda: 'id(laut) = std::min(100, id(laut) + 5); id(codec).set_volume(id(laut) / 100.0f);'}], widgets: [{label: {align: CENTER, text: "+"}}]}
         - obj:
             styles: st_zeile
+            scrollable: false
             x: 8
             y: 88
             width: 464
@@ -1597,6 +1846,7 @@ lvgl:
               - switch: {id: sw_ton, align: RIGHT_MID, x: -10, width: 56, height: 28, indicator: {checked: {bg_color: 0xFF8C00}}, on_change: [{lambda: 'id(ton_an) = x;'}]}
         - obj:
             styles: st_zeile
+            scrollable: false
             x: 8
             y: 134
             width: 464
@@ -1606,6 +1856,7 @@ lvgl:
               - switch: {id: sw_sprache, align: RIGHT_MID, x: -10, width: 56, height: 28, indicator: {checked: {bg_color: 0xFF8C00}}, on_change: [{lambda: 'id(sprache_an) = x;'}]}
         - obj:
             styles: st_zeile
+            scrollable: false
             x: 8
             y: 180
             width: 464
@@ -1615,15 +1866,17 @@ lvgl:
               - switch: {id: sw_bereit, align: RIGHT_MID, x: -10, width: 56, height: 28, indicator: {checked: {bg_color: 0xFF8C00}}, on_change: [{lambda: 'id(ans_bereit) = x;'}]}
         - obj:
             styles: st_zeile
+            scrollable: false
             x: 8
             y: 226
             width: 464
             height: 40
             widgets:
-              - label: {align: LEFT_MID, x: 12, text: "Ansage Standby / Aus / Schlafen"}
+              - label: {align: LEFT_MID, x: 12, text: "Ansage Standby / Schlafen"}
               - switch: {id: sw_standby, align: RIGHT_MID, x: -10, width: 56, height: 28, indicator: {checked: {bg_color: 0xFF8C00}}, on_change: [{lambda: 'id(ans_standby) = x;'}]}
         - obj:
             styles: st_zeile
+            scrollable: false
             x: 8
             y: 272
             width: 464
@@ -1631,6 +1884,83 @@ lvgl:
             widgets:
               - label: {align: LEFT_MID, x: 12, text: "Ansage Fehler / keine Spitze"}
               - switch: {id: sw_fehler, align: RIGHT_MID, x: -10, width: 56, height: 28, indicator: {checked: {bg_color: 0xFF8C00}}, on_change: [{lambda: 'id(ans_fehler) = x;'}]}
+
+    # ================= Display =================
+    - id: seite_display
+      bg_color: 0x000000
+      scrollable: false
+      widgets:
+        - label: {x: 10, y: 8, text: "Display", text_color: 0xFF8C00}
+        - button:
+            styles: st_knopf
+            align: TOP_RIGHT
+            x: -4
+            y: 0
+            width: 124
+            height: 40
+            on_click:
+              - lvgl.page.show: seite_menue
+            widgets:
+              - label: {align: CENTER, text: "< Zurück", text_font: f16}
+        - obj:
+            styles: st_zeile
+            scrollable: false
+            x: 8
+            y: 44
+            width: 464
+            height: 40
+            widgets:
+              - label: {align: LEFT_MID, x: 12, text: "Anzeige"}
+              - label: {id: s_anzeige, align: RIGHT_MID, x: -110, text: "--"}
+              - button: {styles: st_knopf, align: RIGHT_MID, x: -56, width: 44, height: 32, on_click: [{lambda: 'id(anzeige) = id(anzeige) == 1 ? 0 : 1;'}], widgets: [{label: {align: CENTER, text: "−"}}]}
+              - button: {styles: st_knopf, align: RIGHT_MID, x: -6, width: 44, height: 32, on_click: [{lambda: 'id(anzeige) = id(anzeige) == 1 ? 0 : 1;'}], widgets: [{label: {align: CENTER, text: "+"}}]}
+        - obj:
+            styles: st_zeile
+            scrollable: false
+            x: 8
+            y: 89
+            width: 464
+            height: 40
+            widgets:
+              - label: {align: LEFT_MID, x: 12, text: "Helligkeit"}
+              - label: {id: s_hell, align: RIGHT_MID, x: -110, text: "--"}
+              - button: {styles: st_knopf, align: RIGHT_MID, x: -56, width: 44, height: 32, on_click: [{lambda: 'id(hell) = std::max(10, id(hell) - 10);'}, {script.execute: licht_an}], widgets: [{label: {align: CENTER, text: "−"}}]}
+              - button: {styles: st_knopf, align: RIGHT_MID, x: -6, width: 44, height: 32, on_click: [{lambda: 'id(hell) = std::min(100, id(hell) + 10);'}, {script.execute: licht_an}], widgets: [{label: {align: CENTER, text: "+"}}]}
+        - obj:
+            styles: st_zeile
+            scrollable: false
+            x: 8
+            y: 134
+            width: 464
+            height: 40
+            widgets:
+              - label: {align: LEFT_MID, x: 12, text: "Dimmen nach"}
+              - label: {id: s_dimm, align: RIGHT_MID, x: -110, text: "--"}
+              - button: {styles: st_knopf, align: RIGHT_MID, x: -56, width: 44, height: 32, on_click: [{lambda: 'static const int st[7] = {1, 2, 5, 10, 20, 30, 0}; int k = 3; for (int n = 0; n < 7; n++) if (st[n] == id(dimm_min)) k = n; id(dimm_min) = st[std::max(0, k - 1)];'}], widgets: [{label: {align: CENTER, text: "−"}}]}
+              - button: {styles: st_knopf, align: RIGHT_MID, x: -6, width: 44, height: 32, on_click: [{lambda: 'static const int st[7] = {1, 2, 5, 10, 20, 30, 0}; int k = 3; for (int n = 0; n < 7; n++) if (st[n] == id(dimm_min)) k = n; id(dimm_min) = st[std::min(6, k + 1)];'}], widgets: [{label: {align: CENTER, text: "+"}}]}
+        - obj:
+            styles: st_zeile
+            scrollable: false
+            x: 8
+            y: 179
+            width: 464
+            height: 40
+            widgets:
+              - label: {align: LEFT_MID, x: 12, text: "Display-Pflege nach"}
+              - label: {id: s_pflege, align: RIGHT_MID, x: -110, text: "--"}
+              - button: {styles: st_knopf, align: RIGHT_MID, x: -56, width: 44, height: 32, on_click: [{lambda: 'static const int st[7] = {1, 2, 5, 10, 20, 30, 0}; int k = 3; for (int n = 0; n < 7; n++) if (st[n] == id(pflege_min)) k = n; id(pflege_min) = st[std::max(0, k - 1)];'}], widgets: [{label: {align: CENTER, text: "−"}}]}
+              - button: {styles: st_knopf, align: RIGHT_MID, x: -6, width: 44, height: 32, on_click: [{lambda: 'static const int st[7] = {1, 2, 5, 10, 20, 30, 0}; int k = 3; for (int n = 0; n < 7; n++) if (st[n] == id(pflege_min)) k = n; id(pflege_min) = st[std::min(6, k + 1)];'}], widgets: [{label: {align: CENTER, text: "+"}}]}
+        - button:
+            styles: st_knopf
+            x: 8
+            y: 224
+            width: 464
+            height: 40
+            on_click:
+              - script.execute: pflege_start
+            widgets:
+              - label: {align: CENTER, text: "Display-Pflege jetzt starten"}
+        - label: {x: 14, y: 272, text: "Bunte Pixel gegen Schatten im Bild. Nur wenn beide Kolben\naus und kalt sind. Berühren oder Drehen beendet sie.", text_font: f16, text_color: 0x8C8C8C}
 
     # ================= System =================
     - id: seite_system
