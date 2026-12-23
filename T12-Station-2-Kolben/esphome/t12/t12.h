@@ -400,6 +400,7 @@ inline int spitzen_wechsel() {
 inline lv_obj_t *nav_scr = nullptr;    // Seite, auf der die Auswahl gilt
 inline lv_obj_t *nav_obj = nullptr;    // markierte Zeile / Kachel / Taste
 inline int nav_idx = -1;
+inline bool nav_zurueck = false;        // eine Ebene zurück per Drehgeber: dort gleich "Zurück" markieren
 inline bool nav_edit = false;          // Wert wird gerade eingestellt
 constexpr uint32_t NAV_FARBE = 0xFF8C00;
 constexpr uint32_t NAV_KACHEL = 0xFFFFFF;     // Rahmen der gewählten Kachel (orange = aktiver Kolben)
@@ -476,7 +477,20 @@ inline void nav_reset() {
   nav_scr = lv_scr_act();
 }
 // Seite gewechselt (Touch, Zeitablauf …) -> Auswahl der alten Seite löschen
-inline void nav_pruefen() { if (nav_scr != lv_scr_act()) nav_reset(); }
+inline bool nav_ist_zurueck(lv_obj_t *o) {
+  return lv_obj_check_type(o, &lv_button_class) && strstr(nav_knopftext(o), "Zurück") != nullptr;
+}
+inline void nav_pruefen() {
+  if (nav_scr == lv_scr_act()) return;
+  bool zurueck = nav_zurueck;
+  nav_zurueck = false;
+  nav_reset();
+  if (!zurueck) return;
+  std::vector<lv_obj_t *> v = nav_liste();              // "Zurück" steht immer vorn; die Hauptseite hat keins
+  if (v.empty() || !nav_ist_zurueck(v[0])) return;
+  nav_idx = 0; nav_obj = v[0];
+  nav_rahmen(nav_obj, true);
+}
 
 // Rückgabe: 0 = erledigt, ±1 = Solltemperatur des gewählten Kolbens ändern (Kachel in Bearbeitung)
 inline int nav_drehen(int r) {
@@ -521,7 +535,11 @@ inline int nav_druecken() {
     lv_obj_send_event(t.sw, LV_EVENT_VALUE_CHANGED, nullptr);
     return 1;
   }
-  if (t.knopf != nullptr) { lv_obj_send_event(t.knopf, LV_EVENT_CLICKED, nullptr); return 2; }
+  if (t.knopf != nullptr) {
+    nav_zurueck = nav_ist_zurueck(t.knopf);
+    lv_obj_send_event(t.knopf, LV_EVENT_CLICKED, nullptr);
+    return 2;
+  }
   return 0;
 }
 

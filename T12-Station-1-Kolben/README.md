@@ -6,7 +6,7 @@ Lötstation für **T12-Spitzen** mit großem Touch-Display, Drehgeber, deutscher
 
 Die eigentliche Regelung macht eine **fertige, günstige T12-Steuerplatine** (STM32), die eine **eigene Firmware** bekommt und per UART vom ESP32-Display gesteuert wird. Am Modul selbst wird nichts mehr bedient – alles läuft über Touch und Drehgeber.
 
-> **Stand 22.12.2026** (Display-Firmware 2026.12.22i): dieselbe Firmware wie die [Station mit 2 Kolben](../T12-Station-2-Kolben), die im eigenen 3D-Druck-Gehäuse läuft. Mit einem einzelnen Modul wurde zuletzt der Stand vom 22.11.2026 getestet. Lüfter und IR-Sensor sind programmiert, aber noch nicht im Betrieb bestätigt; das Gehäuse der Absaugung folgt.
+> **Stand 23.12.2026** (Display-Firmware 2026.12.23c): dieselbe Firmware wie die [Station mit 2 Kolben](../T12-Station-2-Kolben), die im eigenen 3D-Druck-Gehäuse läuft. Mit einem einzelnen Modul wurde zuletzt der Stand vom 22.11.2026 getestet. Der Netzteil-Lüfter läuft temperaturgeregelt (2-Draht-Lüfter, Takt 100 Hz). Absaugung und IR-Sensor sind programmiert, aber noch nicht im Betrieb bestätigt; das Gehäuse der Absaugung folgt.
 
 > Die Variante mit 2 Kolben steht im Ordner [`T12-Station-2-Kolben`](../T12-Station-2-Kolben).  Die Variante mit eigener Platine (KiCad, JLCPCB) liegt in [`T12-Loetstation`](../T12-Loetstation).
 
@@ -35,7 +35,7 @@ Die eigentliche Regelung macht eine **fertige, günstige T12-Steuerplatine** (ST
 - **Kachel antippen:** 1× = auswählen, 2× = ein/aus (keine extra Tasten). Nach Stromausfall sind alle Kolben **aus**
 - Schmale **Zeitlinie am Kachelrand**: gelb = Zeit bis Standby, blau = Zeit bis Schlafen – läuft von oben nach unten ab, Griffbewegung füllt sie wieder
 - **Drehgeber auf der Hauptseite:** drehen = Feld wählen (Kachel weiß umrandet, Festwert-Tasten, Menü), drücken auf die Kachel = Temperatur einstellen (Kachel dunkelorange, drehen = ±5 °C), erneut drücken = fertig. Festwert/Menü: drücken = auslösen. Lang drücken = Menü. 3 s nach dem letzten Dreh: Wert gespeichert + Ansage „Temperatur gespeichert“. Ein/Aus bleibt bewusst beim Touch
-- **Menüs komplett mit dem Drehgeber:** drehen = Zeile/Kachel wählen (oranger Rahmen), drücken = Wert bearbeiten (Zeile voll orange, drehen ändert den Wert), erneut drücken = speichern. Schalter und Knöpfe löst ein Druck direkt aus. „Zurück“ ist das erste wählbare Feld. Lang drücken = Bearbeiten beenden bzw. eine Ebene zurück
+- **Menüs komplett mit dem Drehgeber:** drehen = Zeile/Kachel wählen (oranger Rahmen), drücken = Wert bearbeiten (Zeile voll orange, drehen ändert den Wert), erneut drücken = speichern. Schalter und Knöpfe löst ein Druck direkt aus. „Zurück“ ist das erste wählbare Feld und nach dem Verlassen eines Untermenüs gleich markiert (zweimal drücken = Hauptseite). Lang drücken = Bearbeiten beenden bzw. eine Ebene zurück
 - 3 **Festwert-Tasten** – mit Spitzenprofil die 3 Temperaturen der eingesetzten Spitze
 - **Spitzenprofile** aus einer einfachen Datei in Home Assistant; nach einem Spitzenwechsel erscheint automatisch die Auswahl
 - **Zwei Anzeigen** für die Hauptseite: „Klassisch“ (große Ziffern, Leistungsbalken) oder „Rund“ (Rundinstrument mit Zeiger, Farbring und Soll-Strich), umschaltbar im Menü → Display; dort auch Helligkeit und Dimmzeit
@@ -45,7 +45,7 @@ Die eigentliche Regelung macht eine **fertige, günstige T12-Steuerplatine** (ST
 - **Töne:** je ein eigener Ton beim Ein- und Ausschalten eines Kolbens
 - **Ansagen** (deutsche Stimme): bereit, Standby, schläft, keine Spitze, Fehler, Verbindung unterbrochen, Temperatur gespeichert, Lötstation bereit
 - **Netzteil-Lüfter** nach DS18B20 (Start-/Volllast-Temperatur einstellbar), **Absaugung** mit 5 Modi: Auto (läuft, solange ein Kolben bewegt wird + Nachlauf), Hand (IR-Sensor an der Absaugung + eigener Nachlauf), Auto + Hand, immer an, aus
-- Menüs springen nach **20 s** ohne Bedienung zur Hauptseite zurück
+- Menüs springen nach **20 s** ohne Bedienung zur Hauptseite zurück (Lüfter & Absaugung nach 2 min)
 - Sicherheit: das Modul regelt selbst; meldet sich der ESP 30 s nicht, geht es in Standby; Übertemperatur/Fehler schaltet das Modul ab
 - Home Assistant: Hand-Sensor der Absaugung, Temperatur, Netzteil-Temperatur, Lüfter, Absaugung, Mediaplayer „Ansage“
 
@@ -247,7 +247,7 @@ Standby-Temperatur, Standby nach, Schlafen nach und Boost (Kalt-Boost beim Aufhe
 ![Kolben & Standby](docs/04-kolben-standby.svg)
 
 ### Lüfter & Absaugung
-Absaugung **Auto** (Kolben in der Hand) → **Hand (IR)** → **Auto + Hand** → **Immer an** → **Aus** (Taste schaltet weiter), Drehzahl, **Nachlauf Kolben** (0–120 s) und **Nachlauf Hand (IR)** (5 s – 10 min, zählt ab dem Wegnehmen der Hand); Netzteil-Lüfter ab Temperatur X, volle Drehzahl ab Y.
+Absaugung **Auto** (Kolben in der Hand) → **Hand (IR)** → **Auto + Hand** → **Immer an** → **Aus** (Taste schaltet weiter), Drehzahl, **Nachlauf Kolben** (0–120 s) und **Nachlauf Hand (IR)** (5 s – 10 min, zählt ab dem Wegnehmen der Hand); Netzteil-Lüfter ab Temperatur X, kleinste Drehzahl (1–100 %, beim Ändern Probelauf, bis die Seite verlassen wird, höchstens 2 min – der Drehgeber wirkt direkt als Drehzahlregler), volle Drehzahl ab Y. Die Taste „Takt“ schaltet die PWM-Frequenz des Netzteil-Lüfters um (30 Hz bis 25 kHz): Viele 2-Draht-Lüfter laufen bei 25 kHz immer fast voll und lassen sich nur mit langsamem Takt regeln.
 
 ![Lüfter & Absaugung](docs/05-luefter-absaugung.svg)
 

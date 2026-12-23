@@ -25,7 +25,7 @@
 #  Testseite (erste Version): W:\archive\t12-loetstation_2026-11-19_testseite.yaml
 # =====================================================================
 substitutions:
-  fw_version: "2026.12.22i"
+  fw_version: "2026.12.23c"
   marke: "Ossilampe"          # Schriftzug oben in der Mitte der Hauptseite
   # 2 = zwei Kolben (Kacheln A und B), 1 = ein Kolben (eine breite Kachel, Modul B entfällt)
   anzahl_kolben: "1"
@@ -114,16 +114,16 @@ output:
     id: backlight_pwm
     channel: 0                 # Kanal 0/1 teilen sich einen Takt: hier nichts mit 25 kHz dazulegen
     frequency: 2000 Hz
-  # Lüfter: 25 kHz PWM auf die AO3400-Gates
+  # Lüfter: PWM auf die AO3400-Gates
   - platform: ledc
     pin: GPIO47
     id: pwm_netzteil
-    channel: 2
-    frequency: 25000 Hz
+    channel: 2                 # eigener Takt (Kanal 2/3): 2-Draht-Lüfter lassen sich nur langsam getaktet regeln
+    frequency: 100 Hz          # im Betrieb: nt_hz
   - platform: ledc
     pin: GPIO48
     id: pwm_absaugung
-    channel: 3
+    channel: 4
     frequency: 25000 Hz
 
 light:
@@ -323,7 +323,10 @@ globals:
   - {id: fw_1, type: int, restore_value: true, initial_value: '280'}
   - {id: fw_2, type: int, restore_value: true, initial_value: '330'}
   - {id: fw_3, type: int, restore_value: true, initial_value: '380'}
-  # Netzteil-Lüfter: aus unter Start, linear 30..100 % bis Voll
+  # Netzteil-Lüfter: aus unter Start, dann nt_klein..100 % bis Voll (Kennlinie quadratisch, unten flach)
+  - {id: nt_klein, type: int, restore_value: true, initial_value: '40'}
+  - {id: nt_hz, type: int, restore_value: true, initial_value: '100'}     # Takt des Lüfters in Hz
+  - {id: nt_probe, type: uint32_t, initial_value: '0'}      # Probelauf mit nt_klein bis zu diesem Zeitpunkt (0 = aus)
   - {id: nt_start, type: int, restore_value: true, initial_value: '35'}
   - {id: nt_voll, type: int, restore_value: true, initial_value: '50'}
   # Ton
@@ -636,13 +639,23 @@ script:
           int soll_nt;
           if (std::isnan(t)) soll_nt = 60;                                           // Fühler fehlt: sicherheitshalber 60 %
           else if (t < id(nt_start) - 2) soll_nt = 0;
-          else if (t < id(nt_start)) soll_nt = id(nt_prozent) > 0 ? 30 : 0;           // 2 K Hysterese
+          else if (t < id(nt_start)) soll_nt = id(nt_prozent) > 0 ? id(nt_klein) : 0;           // 2 K Hysterese
           else if (t >= id(nt_voll)) soll_nt = 100;
-          else soll_nt = 30 + (int) (70.0f * (t - id(nt_start)) / std::max(1, id(nt_voll) - id(nt_start)));
+          else {
+            float x = (t - id(nt_start)) / std::max(1, id(nt_voll) - id(nt_start));
+            soll_nt = id(nt_klein) + (int) lroundf((100 - id(nt_klein)) * x * x);        // Lüfter dreht schon bei wenig PWM schnell
+          }
+          // Probelauf mit der kleinsten Drehzahl bis zum Verlassen der Seite (höchstens 2 min), solange das Netzteil nicht wirklich warm ist
+          if (id(nt_probe) != 0) {
+            if ((int32_t) (id(nt_probe) - jetzt) <= 0 || lv_scr_act() != id(seite_luefter)->obj) id(nt_probe) = 0;
+            else if (!std::isnan(t) && t < 50) soll_nt = id(nt_klein);
+          }
           if (soll_nt > 0 && id(nt_prozent) == 0) id(nt_seit) = jetzt;
           id(nt_prozent) = soll_nt;
           float q = soll_nt / 100.0f;
           if (soll_nt > 0 && (jetzt - id(nt_seit)) < 1000) q = 1.0f;
+          static int hz_alt = 0;
+          if (hz_alt != id(nt_hz)) { hz_alt = id(nt_hz); id(pwm_netzteil).update_frequency(hz_alt); }
           id(pwm_netzteil).set_level(q);
 
   # ---- Einstellungen der Module ----
@@ -815,11 +828,15 @@ script:
             snprintf(b, sizeof(b), "%d s", id(abs_ir_nachlauf)); t12::setze_text(id(l_ir_nachlauf), b);
             snprintf(b, sizeof(b), "%d °C", id(nt_start)); t12::setze_text(id(l_start), b);
             snprintf(b, sizeof(b), "%d °C", id(nt_voll)); t12::setze_text(id(l_voll), b);
-            if (std::isnan(id(nt_temp).state)) snprintf(b, sizeof(b), "Fühler fehlt – Lüfter %d %%", id(nt_prozent));
-            else snprintf(b, sizeof(b), "Netzteil %.1f °C – Lüfter %d %%", id(nt_temp).state, id(nt_prozent));
-            t12::setze_text(id(l_nt_ist), b);
-            snprintf(b, sizeof(b), "Absaugung läuft gerade mit %d %%%s", id(abs_prozent), id(ir_hand).state ? " · Hand erkannt" : "");
-            t12::setze_text(id(l_abs_ist), id(abs_prozent) ? b : (id(ir_hand).state ? "Absaugung steht · Hand erkannt" : "Absaugung steht"));
+            snprintf(b, sizeof(b), "%d %%", id(nt_klein)); t12::setze_text(id(l_min), b);
+            if (id(nt_hz) >= 1000) snprintf(b, sizeof(b), "Takt %d kHz", id(nt_hz) / 1000); else snprintf(b, sizeof(b), "Takt %d Hz", id(nt_hz));
+            t12::setze_text(id(l_takt), b);
+            std::string z;
+            if (std::isnan(id(nt_temp).state)) z = "Fühler fehlt";
+            else { snprintf(b, sizeof(b), "Netzteil %.1f °C", id(nt_temp).state); z = b; }
+            snprintf(b, sizeof(b), ", Lüfter %d %%%s", id(nt_prozent), id(nt_probe) != 0 ? " (Probe)" : ""); z += b;
+            snprintf(b, sizeof(b), " · Absaugung %d %%%s", id(abs_prozent), id(ir_hand).state ? " (Hand)" : ""); z += b;
+            t12::setze_text(id(l_nt_ist), z.c_str());
           }
 
           // Seite Ton & Sprache
@@ -894,7 +911,7 @@ interval:
   - interval: 1s
     then:
       - script.execute: luefter
-      - lambda: 'if (t12::nav_obj != nullptr && millis() - id(letzte_bedienung) > 20000) t12::nav_reset();'
+      - lambda: 'if (t12::nav_obj != nullptr && millis() - id(letzte_bedienung) > (lv_scr_act() == id(seite_luefter)->obj ? 120000 : 20000)) t12::nav_reset();'
       # Verlauf ins Log, solange ein Kolben an ist (zeigt nach einem Stromausfall die letzten Sekunden)
       - lambda: |-
           if (!t12::K[0].w_ein && !t12::K[1].w_ein) return;
@@ -909,7 +926,7 @@ interval:
       # 20 s ohne Bedienung: Auswahl schließen, Menü -> Hauptseite
       - if:
           condition:
-            lambda: 'return millis() - id(letzte_bedienung) > 20000 && (t12::popup >= 0 || lv_scr_act() != id(seite_haupt)->obj);'
+            lambda: 'return millis() - id(letzte_bedienung) > (lv_scr_act() == id(seite_luefter)->obj ? 120000 : 20000) && (t12::popup >= 0 || lv_scr_act() != id(seite_haupt)->obj);'
           then:
             - script.execute: popup_zu
             - lvgl.page.show: seite_haupt
@@ -1054,6 +1071,7 @@ binary_sensor:
                                 then:
                                   - lvgl.page.show: seite_haupt
                                 else:
+                                  - lambda: 't12::nav_zurueck = true;'
                                   - lvgl.page.show: seite_menue
 
 text_sensor:
@@ -1704,13 +1722,30 @@ lvgl:
               - lvgl.page.show: seite_menue
             widgets:
               - label: {align: CENTER, text: "< Zurück", text_font: f16}
+        # Takt des Netzteil-Lüfters weiterschalten (startet den Probelauf)
+        - button:
+            styles: st_knopf
+            x: 206
+            y: 2
+            width: 134
+            height: 34
+            on_click:
+              - lambda: |-
+                  static const int takt[6] = {30, 50, 100, 200, 500, 25000};
+                  int n = 0;
+                  while (n < 6 && takt[n] != id(nt_hz)) n++;
+                  id(nt_hz) = takt[(n + 1) % 6];
+                  id(nt_probe) = (millis() + 120000) | 1;
+              - script.execute: luefter
+            widgets:
+              - label: {id: l_takt, align: CENTER, text: "Takt", text_font: f16}
         - obj:
             styles: st_zeile
             scrollable: false
             x: 8
             y: 42
             width: 464
-            height: 36
+            height: 35
             widgets:
               - label: {align: LEFT_MID, x: 12, text: "Absaugung"}
               - button:
@@ -1730,9 +1765,9 @@ lvgl:
             styles: st_zeile
             scrollable: false
             x: 8
-            y: 80
+            y: 79
             width: 464
-            height: 36
+            height: 35
             widgets:
               - label: {align: LEFT_MID, x: 12, text: "Drehzahl"}
               - label: {id: l_drehzahl, align: RIGHT_MID, x: -110, text: "--"}
@@ -1742,9 +1777,9 @@ lvgl:
             styles: st_zeile
             scrollable: false
             x: 8
-            y: 118
+            y: 116
             width: 464
-            height: 36
+            height: 35
             widgets:
               - label: {align: LEFT_MID, x: 12, text: "Nachlauf Kolben"}
               - label: {id: l_nachlauf, align: RIGHT_MID, x: -110, text: "--"}
@@ -1754,40 +1789,52 @@ lvgl:
             styles: st_zeile
             scrollable: false
             x: 8
-            y: 156
+            y: 153
             width: 464
-            height: 36
+            height: 35
             widgets:
               - label: {align: LEFT_MID, x: 12, text: "Nachlauf Hand (IR)"}
               - label: {id: l_ir_nachlauf, align: RIGHT_MID, x: -110, text: "--"}
               - button: {styles: st_knopf, align: RIGHT_MID, x: -56, width: 44, height: 32, on_click: [{lambda: 'id(abs_ir_nachlauf) = std::max(5, id(abs_ir_nachlauf) - 5);'}], widgets: [{label: {align: CENTER, text: "−"}}]}
               - button: {styles: st_knopf, align: RIGHT_MID, x: -6, width: 44, height: 32, on_click: [{lambda: 'id(abs_ir_nachlauf) = std::min(600, id(abs_ir_nachlauf) + (id(abs_ir_nachlauf) < 60 ? 5 : 30));'}], widgets: [{label: {align: CENTER, text: "+"}}]}
-        - label: {id: l_abs_ist, x: 14, y: 196, text: "", text_font: f16, text_color: 0x8C8C8C}
         - obj:
             styles: st_zeile
             scrollable: false
             x: 8
-            y: 216
+            y: 190
             width: 464
-            height: 36
+            height: 35
             widgets:
               - label: {align: LEFT_MID, x: 12, text: "Netzteil-Lüfter ab"}
               - label: {id: l_start, align: RIGHT_MID, x: -110, text: "--"}
-              - button: {styles: st_knopf, align: RIGHT_MID, x: -56, width: 44, height: 32, on_click: [{lambda: 'id(nt_start) = std::max(25, id(nt_start) - 1);'}], widgets: [{label: {align: CENTER, text: "−"}}]}
-              - button: {styles: st_knopf, align: RIGHT_MID, x: -6, width: 44, height: 32, on_click: [{lambda: 'id(nt_start) = std::min(id(nt_voll) - 1, id(nt_start) + 1);'}], widgets: [{label: {align: CENTER, text: "+"}}]}
+              - button: {styles: st_knopf, align: RIGHT_MID, x: -56, width: 44, height: 32, on_click: [{lambda: 'id(nt_start) = std::max(20, id(nt_start) - 1); id(nt_probe) = 0;'}, {script.execute: luefter}], widgets: [{label: {align: CENTER, text: "−"}}]}
+              - button: {styles: st_knopf, align: RIGHT_MID, x: -6, width: 44, height: 32, on_click: [{lambda: 'id(nt_start) = std::min(75, id(nt_start) + 1); id(nt_voll) = std::max(id(nt_voll), id(nt_start) + 5); id(nt_probe) = 0;'}, {script.execute: luefter}], widgets: [{label: {align: CENTER, text: "+"}}]}
+        # Ändern startet einen Probelauf (Drehgeber = Drehzahlregler), damit man die Drehzahl gleich hört
         - obj:
             styles: st_zeile
             scrollable: false
             x: 8
-            y: 254
+            y: 227
             width: 464
-            height: 36
+            height: 35
+            widgets:
+              - label: {align: LEFT_MID, x: 12, text: "kleinste Drehzahl"}
+              - label: {id: l_min, align: RIGHT_MID, x: -110, text: "--"}
+              - button: {styles: st_knopf, align: RIGHT_MID, x: -56, width: 44, height: 32, on_click: [{lambda: 'id(nt_klein) = std::max(1, id(nt_klein) - 1); id(nt_probe) = (millis() + 120000) | 1;'}, {script.execute: luefter}], widgets: [{label: {align: CENTER, text: "−"}}]}
+              - button: {styles: st_knopf, align: RIGHT_MID, x: -6, width: 44, height: 32, on_click: [{lambda: 'id(nt_klein) = std::min(100, id(nt_klein) + 1); id(nt_probe) = (millis() + 120000) | 1;'}, {script.execute: luefter}], widgets: [{label: {align: CENTER, text: "+"}}]}
+        - obj:
+            styles: st_zeile
+            scrollable: false
+            x: 8
+            y: 264
+            width: 464
+            height: 35
             widgets:
               - label: {align: LEFT_MID, x: 12, text: "volle Drehzahl ab"}
               - label: {id: l_voll, align: RIGHT_MID, x: -110, text: "--"}
-              - button: {styles: st_knopf, align: RIGHT_MID, x: -56, width: 44, height: 32, on_click: [{lambda: 'id(nt_voll) = std::max(id(nt_start) + 1, id(nt_voll) - 1);'}], widgets: [{label: {align: CENTER, text: "−"}}]}
-              - button: {styles: st_knopf, align: RIGHT_MID, x: -6, width: 44, height: 32, on_click: [{lambda: 'id(nt_voll) = std::min(80, id(nt_voll) + 1);'}], widgets: [{label: {align: CENTER, text: "+"}}]}
-        - label: {id: l_nt_ist, x: 14, y: 294, text: "", text_font: f16, text_color: 0x8C8C8C}
+              - button: {styles: st_knopf, align: RIGHT_MID, x: -56, width: 44, height: 32, on_click: [{lambda: 'id(nt_voll) = std::max(25, id(nt_voll) - 1); id(nt_start) = std::min(id(nt_start), id(nt_voll) - 5); id(nt_probe) = 0;'}, {script.execute: luefter}], widgets: [{label: {align: CENTER, text: "−"}}]}
+              - button: {styles: st_knopf, align: RIGHT_MID, x: -6, width: 44, height: 32, on_click: [{lambda: 'id(nt_voll) = std::min(80, id(nt_voll) + 1); id(nt_probe) = 0;'}, {script.execute: luefter}], widgets: [{label: {align: CENTER, text: "+"}}]}
+        - label: {id: l_nt_ist, x: 14, y: 301, text: "", text_font: f16, text_color: 0x8C8C8C}
 
     # ================= Ton & Sprache =================
     - id: seite_ton
