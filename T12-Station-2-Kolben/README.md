@@ -6,7 +6,7 @@ Lötstation für **T12-Spitzen** mit großem Touch-Display, Drehgeber, deutscher
 
 Die eigentliche Regelung macht eine **fertige, günstige T12-Steuerplatine** (STM32), die eine **eigene Firmware** bekommt und per UART vom ESP32-Display gesteuert wird. Am Modul selbst wird nichts mehr bedient – alles läuft über Touch und Drehgeber.
 
-> **Stand 23.12.2026** (Display-Firmware 2026.12.23c): Station im eigenen 3D-Druck-Gehäuse aufgebaut, **beide Kolben laufen** (Heizen, Standby, Schlafen, versetztes Aufheizen, Menüs, Ansagen, Profile). Modul-Firmware v5 ist auf einem Modul im Einsatz, das andere läuft noch mit v4. Der Netzteil-Lüfter läuft temperaturgeregelt (2-Draht-Lüfter, Takt 100 Hz). Absaugung und IR-Sensor sind programmiert, aber noch nicht im Betrieb bestätigt; das Gehäuse der Absaugung folgt.
+> **Stand 23.12.2026** (Display-Firmware 2026.12.23c): Station im eigenen 3D-Druck-Gehäuse aufgebaut, **beide Kolben laufen** (Heizen, Standby, Schlafen, versetztes Aufheizen, Menüs, Ansagen, Profile). Modul-Firmware v5 ist auf einem Modul im Einsatz, das andere läuft noch mit v4. Der Netzteil-Lüfter schaltet nach Temperatur (2-Draht-Lüfter mit Takt 25 kHz, läuft damit praktisch nur an/aus). Absaugung und IR-Sensor sind programmiert, aber noch nicht im Betrieb bestätigt; das Gehäuse der Absaugung folgt.
 
 > Die Variante mit 1 Kolben steht im Ordner [`T12-Station-1-Kolben`](../T12-Station-1-Kolben).  Die Variante mit eigener Platine (KiCad, JLCPCB) liegt in [`T12-Loetstation`](../T12-Loetstation).
 
