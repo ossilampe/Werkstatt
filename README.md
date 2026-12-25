@@ -2,6 +2,8 @@
 
 Eigene Geräte und Platinen für die Werkstatt, mit Schaltplan, Platinendaten und Firmware.
 
+Entwickelt von [ossilampe](https://github.com/ossilampe).
+
 | &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | Projekt | Hardware | Wofür | Stand |
 |---|---|---|---|---|
 | <a href="T12-Station-2-Kolben"><img src="icons/loetkolben-2.svg" width="56" alt="T12-Station-2-Kolben"></a> | [T12-Station-2-Kolben](T12-Station-2-Kolben) | Waveshare ESP32-S3 Touch-LCD 3,5″ + 2 × fertige T12-Steuerplatine (STM32 Ver21S) mit eigener UART-Firmware | Lötstation für 2 T12-Kolben: Touch + Drehgeber, Spitzenprofile aus Home Assistant, Sprachausgabe, Lüfter, Absaugung | läuft mit beiden Kolben im 3D-Druck-Gehäuse, Absaugung folgt |
